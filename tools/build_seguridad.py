@@ -125,6 +125,9 @@ def main():
         hour = int((p.get("hour") or "0").split(":")[0])
         rows.append([round(p["lat"] * 1e4), round(p["long"] * 1e4), g, day, hour])
 
+    # a partial or failed download must never replace good data
+    if len(rows) < 5000 or len(cuad) < 800:
+        raise SystemExit(f"Too little data ({len(rows)} points, {len(cuad)} quadrants); keeping the current files.")
     period = next(iter(stats.values()))["period"]
     meta = {"desde": start, "hasta": max(p["date"] for p in pts), "periodo": period,
             "fuente": "Fiscalía General de Justicia de la CDMX, vía hoyodecrimen.com", "grupos": [[k, n] for k, n, _ in GROUPS]}

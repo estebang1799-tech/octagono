@@ -1,0 +1,68 @@
+name: Actualizar datos
+
+# Every month: refresh crime data, COFEPRIS alerts and the product base, then publish if anything changed.
+on:
+  schedule:
+    - cron: "17 13 20 * *" # day 20 of each month, 13:17 UTC (7:17 in Mexico City)
+  workflow_dispatch: # also runnable by hand from the Actions tab
+
+permissions:
+  contents: write
+  pages: write
+
+concurrency:
+  group: actualizar-datos
+  cancel-in-progress: false
+
+jobs:
+  actualizar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Instalar pdftotext
+        run: sudo apt-get update -q && sudo apt-get install -y -q poppler-utils
+
+      # Each source is independent: if one fails, the others still update.
+      - name: Seguridad (Fiscalía CDMX)
+        continue-on-error: true
+        run: python3 tools/build_seguridad.py
+
+      - name: Alertas COFEPRIS
+        continue-on-error: true
+        run: python3 tools/cofepris_update.py
+
+      - name: Productos (Open Food Facts)
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          curl -sSL --retry 4 https://static.openfoodfacts.org/data/en.openfoodfacts.org.products.csv.gz \
+            | gunzip | python3 tools/off_from_dump.py > tools/off_raw.jsonl
+          # refuse a truncated download (each line holds up to 1000 products)
+          test "$(wc -l < tools/off_raw.jsonl)" -ge 10
+          node tools/off_latin.mjs
+          node tools/build_db.mjs
+
+      - name: Publicar si hay cambios
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git diff --quiet -- db tools/off_latin.json tools/cofepris_alerts.json; then
+            echo "Sin cambios en los datos."
+            exit 0
+          fi
+          # a new service-worker version makes phones download the new data
+          stamp=$(date -u +%Y%m%d)
+          sed -i -E "s/(const VERSION = \"octagono-[0-9.]+)(\+[0-9]+)?\";/\1+${stamp}\";/" sw.js
+          git config user.name "Octágono (actualización automática)"
+          git config user.email "octagono@users.noreply.github.com"
+          git add db sw.js tools/off_latin.json tools/cofepris_alerts.json
+          git commit -m "Datos actualizados $(date -u +%Y-%m-%d)"
+          git push
+          # make sure GitHub Pages rebuilds after a push made by this workflow
+          gh api -X POST "repos/${{ github.repository }}/pages/builds" || true

@@ -1,8 +1,20 @@
 {
  "_about": "Alertas sanitarias de COFEPRIS (alimentos, bebidas alcohólicas y suplementos alimenticios), resumidas a mano a partir de los PDF oficiales. 'match' son frases que deben aparecer completas en el nombre o la marca del producto para mostrar el aviso; 'upc' son códigos de barras exactos; 'lotes' vacío significa que aplica a cualquier lote.",
  "base": "https://www.gob.mx/cms/uploads/attachment/file/",
- "revisado": "2026-11-18",
+ "revisado": "2026-11-28",
  "alertas": [
+  {
+   "fecha": "2026-11-26",
+   "cat": "alimentos",
+   "tipo": "falsificado",
+   "titulo": "Duvalín Untable vainilla y avellana 900 g falsificado",
+   "detalle": "Se vende en tiendas en línea y apps, pero Mondelēz dejó de fabricarlo en 2021 y no reconoce el producto. No comprar ni consumir.",
+   "match": [
+    "duvalin untable"
+   ],
+   "lotes": [],
+   "f": "1118085/Alerta_Sanitaria_Duval_n_Untable_26112026.pdf"
+  },
   {
    "fecha": "2026-08-06",
    "cat": "alimentos",
@@ -433,6 +445,19 @@
    "f": "130723/26_Alerta_sanitaria_INULINA_DE_MAGUEY_29082016.pdf"
   },
   {
+   "fecha": "2016-08-05",
+   "cat": "bebidas",
+   "tipo": "sin registro",
+   "titulo": "Absinth Rustic y Absinth Drácula (70 y 80% Alc. Vol.)",
+   "detalle": "Contenido alcohólico por encima de la norma y etiquetado irregular.",
+   "match": [
+    "absinth rustic",
+    "absinth dracula"
+   ],
+   "lotes": [],
+   "f": "127524/1_Alerta_sanitaria_Bebidas_que_se_ostentan_como_alcoh_licas_05082016.pdf"
+  },
+  {
    "fecha": "2016-06-23",
    "cat": "suplementos",
    "tipo": "sin registro",
@@ -443,6 +468,21 @@
    ],
    "lotes": [],
    "f": "130724/25_Alerta_sanitaria_SEMILLA_DE_BRASIL_23062016.pdf"
+  },
+  {
+   "fecha": "2016-03-22",
+   "cat": "alimentos",
+   "tipo": "regularizada",
+   "titulo": "Pistaches Wonderful con Salmonella (regularizada en 2017)",
+   "detalle": "Lote importado de EE. UU.; COFEPRIS confirmó ausencia de Salmonella en 2017.",
+   "match": [],
+   "upc": [
+    "014113910187"
+   ],
+   "lotes": [
+    "10/26/2016-1509123259601"
+   ],
+   "f": "211093/Alerta_Sanitaria_Pistaches_Regularizada_120417.pdf"
   },
   {
    "fecha": "2016-03-01",
@@ -618,34 +658,69 @@
    ],
    "lotes": [],
    "f": "130725/1_Alerta_sanitaria_OXY_ELITE_PRO_Y_VERSA-105112013.pdf"
-  },
-  {
-   "fecha": "2016-08-05",
-   "cat": "bebidas",
-   "tipo": "sin registro",
-   "titulo": "Absinth Rustic y Absinth Drácula (70 y 80% Alc. Vol.)",
-   "detalle": "Contenido alcohólico por encima de la norma y etiquetado irregular.",
-   "match": [
-    "absinth rustic",
-    "absinth dracula"
-   ],
-   "lotes": [],
-   "f": "127524/1_Alerta_sanitaria_Bebidas_que_se_ostentan_como_alcoh_licas_05082016.pdf"
-  },
-  {
-   "fecha": "2016-03-22",
-   "cat": "alimentos",
-   "tipo": "regularizada",
-   "titulo": "Pistaches Wonderful con Salmonella (regularizada en 2017)",
-   "detalle": "Lote importado de EE. UU.; COFEPRIS confirmó ausencia de Salmonella en 2017.",
-   "match": [],
-   "upc": [
-    "014113910187"
-   ],
-   "lotes": [
-    "10/26/2016-1509123259601"
-   ],
-   "f": "211093/Alerta_Sanitaria_Pistaches_Regularizada_120417.pdf"
   }
+ ],
+ "vistos": [
+  "1019337",
+  "1042561",
+  "1042976",
+  "1047052",
+  "1049091",
+  "1051500",
+  "1057061",
+  "1080402",
+  "1081905",
+  "1090069",
+  "1096540",
+  "1118085",
+  "116582",
+  "127524",
+  "130717",
+  "130718",
+  "130719",
+  "130720",
+  "130721",
+  "130722",
+  "130723",
+  "130724",
+  "130725",
+  "130726",
+  "130727",
+  "130728",
+  "130729",
+  "130730",
+  "130731",
+  "130732",
+  "130733",
+  "130734",
+  "130735",
+  "130736",
+  "130737",
+  "130738",
+  "130739",
+  "130740",
+  "130741",
+  "130742",
+  "157324",
+  "211093",
+  "235948",
+  "235970",
+  "240370",
+  "242873",
+  "244448",
+  "244970",
+  "247147",
+  "248123",
+  "252473",
+  "264486",
+  "268582",
+  "529724",
+  "553923",
+  "678074",
+  "705479",
+  "716139",
+  "850686",
+  "984310",
+  "984311"
  ]
 }

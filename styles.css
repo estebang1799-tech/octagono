@@ -192,3 +192,5 @@ td.best{font-weight:800;background:color-mix(in srgb,var(--tag) 35%,transparent)
 .cam-bar .btn{min-width:120px}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 #dp-body,#seg-res .res{display:flex;flex-direction:column;gap:14px}
+.update-bar{position:fixed;left:0;right:0;bottom:calc(var(--tabbar) + env(safe-area-inset-bottom,0px));z-index:15;display:flex;align-items:center;gap:12px;justify-content:space-between;background:var(--fg);color:var(--bg);padding:10px max(16px,env(safe-area-inset-right,0px)) 10px max(16px,env(safe-area-inset-left,0px));font-size:14px;font-weight:600}
+.update-bar .btn{padding:8px 14px}

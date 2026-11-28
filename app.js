@@ -1,7 +1,7 @@
 import { num, norm, normCode, compute, fromOFF, unpack, refreshOffFlags, OFF_FIELDS } from "./logic.js";
 import { KINDS, splitIngredients, explainLocal } from "./ingredients.js";
 
-const VERSION = "1.5.0";
+const VERSION = "1.6.0";
 const SDK_URL = "https://cdn.jsdelivr.net/npm/@anthropic-ai/sdk@1.4.0/+esm";
 // Haiku 5.5: the user chose the fastest, cheapest model for reading labels (~USD 0.001 per label).
 const MODEL = "claude-haiku-5-5";
@@ -446,7 +446,7 @@ function renderAlerts() {
         ${mine.map(x => `<p>• <b>${esc(x.h.product.nombre)}</b>: ${esc(x.al[0].titulo)}</p>`).join("")}</div>`
     : history.length ? `<div class="msg small">Ningún producto de tu historial tiene alertas.</div>` : "";
   $("#alert-list").innerHTML = list.length ? list.map(a => `<div class="aitem">
-      <div class="meta"><span>${fdate(a.fecha)}</span><span class="pill ${esc(a.tipo.replace(/\s+/g, "-"))}">${esc(tipoTxt[a.tipo] || a.tipo)}</span><span>${esc(a.cat)}</span></div>
+      <div class="meta"><span>${fdate(a.fecha)}</span><span class="pill ${esc(a.tipo.replace(/\s+/g, "-"))}">${esc(tipoTxt[a.tipo] || a.tipo)}</span><span>${esc(a.cat)}</span>${a.auto ? `<span class="pill">Resumen automático</span>` : ""}</div>
       <b>${esc(a.titulo)}</b><p>${esc(a.detalle)}</p>
       ${a.lotes.length ? `<details><summary class="small">Lotes (${a.lotes.length})</summary><p class="lots">${esc(a.lotes.join(", "))}</p></details>` : ""}
       <a href="${esc(a.url)}" target="_blank" rel="noopener">Ver alerta oficial (PDF)</a></div>`).join("")
@@ -776,6 +776,18 @@ function despDeps() {
 $("#open-settings").onclick = () => showTab("set");
 function refreshViews() { if (!$("#view-hist").hidden || !$("#view-set").hidden) renderHistory(); if (!$("#view-cmp").hidden) renderCmp(); if (!$("#view-alert").hidden) renderAlerts(); }
 $("#ver").textContent = "Versión " + VERSION + ".";
+// manual refresh, mainly for the installed iPhone app, which has no reload button
+$("#check-update").onclick = async () => {
+  const st = $("#update-state"); st.textContent = "Buscando…";
+  try {
+    const reg = await navigator.serviceWorker?.getRegistration();
+    const before = await fetch("sw.js", { cache: "no-store" }).then(r => r.text()).catch(() => "");
+    await reg?.update();
+    if (reg?.installing || reg?.waiting) { st.textContent = "Descargando la versión nueva…"; setTimeout(() => location.reload(), 1500); return; }
+    st.textContent = before ? "Ya tienes la versión más reciente. Recargando por si acaso…" : "Sin conexión. Intenta más tarde.";
+    if (before) setTimeout(() => location.reload(), 1200);
+  } catch { st.textContent = "No se pudo revisar. Cierra la app por completo y ábrela de nuevo."; }
+};
 
 current = { example: true, product: { nombre: "Galletas con chispas de chocolate", marca: "Producto de ejemplo", contenido: "200 g", tipo: "solido",
   kcal: 485, azucares_totales: 30, azucares_anadidos: 28, grasa_saturada: 11, grasa_trans: 0.2, sodio_mg: 310, fibra: 2.1, proteina: 5.5,
@@ -791,7 +803,18 @@ loadHistory().then(() => { if (history.length && current?.example) { current = n
   if (navigator.connection?.saveData) return;
   setTimeout(async () => { for (let k = 0; k < 10; k++) await shardFor(String(k)).catch(() => {}); }, 3000);
 }));
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+if ("serviceWorker" in navigator) {
+  // a published update (new data or features) installs in the background; offer to switch to it
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (!hadController || $("#update-bar")) return;
+    const bar = document.createElement("div"); bar.id = "update-bar"; bar.className = "update-bar";
+    bar.innerHTML = `<span>Hay una versión nueva con datos actualizados.</span><button class="btn y">Actualizar</button>`;
+    bar.querySelector("button").onclick = () => location.reload();
+    document.body.append(bar);
+  });
+  navigator.serviceWorker.register("sw.js").then(r => r.update()).catch(() => {});
+}
 // once the app is idle: icon badge and a notice for pantry items about to expire
 (window.requestIdleCallback || (f => setTimeout(f, 1500)))(() => despensa().then(d => d.updateBadge()).then(n => {
   if (n && $("#scan-msg") && !$("#scan-msg").innerHTML) $("#scan-msg").innerHTML = `<div class="msg">${n} ${n === 1 ? "producto de tu despensa caduca" : "productos de tu despensa caducan"} en 3 días o menos. <button class="link" id="go-desp">Ver despensa</button></div>`;
