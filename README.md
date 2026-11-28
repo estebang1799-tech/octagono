@@ -16,6 +16,22 @@ Web app instalable (PWA) para escanear productos del súper y ver:
    3. la API en vivo de Open Food Facts.
 3. Si no lo encuentra, puedes tomar fotos de la etiqueta y la **API de Claude** (con tu propia clave, guardada solo en el teléfono) lee la tabla nutrimental. También puedes capturar los datos a mano.
 
+## Otras secciones
+
+- **Despensa:** lo que tienes en casa con su fecha de caducidad, y la lista del súper. Lo que se acaba pasa solo a la lista, con una opción mejor calificada si existe. Al escanear algo de la lista, se tacha. Si algo caduca en 3 días o menos, aparece un número en el ícono de la app (en los teléfonos que lo permiten). Todo se guarda en el teléfono.
+- **Seguridad:** delitos de alto impacto de la Fiscalía de la CDMX (últimos 12 meses), alrededor de tu ubicación, de una dirección o de un punto del mapa. Muestra el nivel del cuadrante policiaco comparado con toda la ciudad, la tendencia, los tipos de delito, los horarios y lugares guardados.
+- **Alertas COFEPRIS:** dentro de *Más*.
+
+Despensa, Seguridad, el mapa y el lector ZXing se cargan solo cuando se usan, para que la app abra rápido.
+
+## Actualizar los datos de seguridad
+
+```bash
+python3 tools/build_seguridad.py
+```
+
+Para descargar datos nuevos, borra antes la carpeta `tools/seg_raw/`, porque si existe el script reutiliza lo que ya descargó. Luego sube `VERSION` en `sw.js`.
+
 ## Publicar gratis
 
 Es un sitio estático: no necesita servidor ni compilación. Sube la carpeta completa a cualquiera de estas opciones:

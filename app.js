@@ -1,7 +1,7 @@
 import { num, norm, normCode, compute, fromOFF, unpack, refreshOffFlags, OFF_FIELDS } from "./logic.js";
 import { KINDS, splitIngredients, explainLocal } from "./ingredients.js";
 
-const VERSION = "1.4.0";
+const VERSION = "1.5.0";
 const SDK_URL = "https://cdn.jsdelivr.net/npm/@anthropic-ai/sdk@1.4.0/+esm";
 // Haiku 5.5: the user chose the fastest, cheapest model for reading labels (~USD 0.001 per label).
 const MODEL = "claude-haiku-5-5";
@@ -99,6 +99,11 @@ function toCanvas(src, max, rot = 0, crop = null) {
   return c;
 }
 let zxReader = null;
+/** ZXing (fallback barcode reader) loads only on phones without a native one, e.g. iPhone. */
+let zxP = null;
+const loadZXing = () => zxP ??= window.ZXing ? Promise.resolve() : new Promise((res, rej) => {
+  const s = document.createElement("script"); s.src = "vendor/zxing.min.js"; s.onload = res; s.onerror = () => { zxP = null; rej(); }; document.head.append(s);
+});
 function zxDecode(canvas) {
   const Z = window.ZXing; if (!Z) return null;
   if (!zxReader) {
@@ -137,6 +142,7 @@ function openScanner() {
     video.srcObject = stream; cam.hidden = false; $("#cam-msg").textContent = "Apunta al código de barras";
     try { await video.play(); } catch {}
     const det = await getNativeDetector();
+    if (!det) await loadZXing().catch(() => {});
     let done = false, torch = false, last = null, hits = 0;
     const caps = track.getCapabilities?.() || {};
     $("#cam-torch").hidden = !caps.torch;
@@ -174,6 +180,7 @@ async function scanFromPhoto() {
   const im = await loadImg(f).catch(() => null); if (!im) return null;
   const det = await getNativeDetector();
   if (det) { try { const r = await det.detect(im); if (r[0]?.rawValue) return normCode(r[0].rawValue); } catch {} }
+  await loadZXing().catch(() => {});
   for (const [max, rot] of [[1400, 0], [1400, 1], [900, 0], [2000, 0], [900, 1]]) { const c = zxDecode(toCanvas(im, max, rot)); if (c) return normCode(c); }
   $("#scan-msg").innerHTML = `<div class="msg err">No encontré un código de barras en la foto. Acércate y usa buena luz.</div>`;
   return null;
@@ -284,6 +291,31 @@ ${text}`;
   if (resp.stop_reason === "refusal") return null;
   const j = parseJSONLoose(resp.content.filter(b => b.type === "text").map(b => b.text).join(""));
   return Array.isArray(j?.items) ? j.items.filter(i => i && i.ingrediente) : null;
+}
+/* Expiry date from a photo of the package (Despensa). Resolves "YYYY-MM-DD" or null. */
+const EXP_SCHEMA = { type: "object", additionalProperties: false, required: ["fecha", "texto"],
+  properties: { fecha: { type: ["string", "null"] }, texto: { type: ["string", "null"] } } };
+async function readExpiryFromPhoto() {
+  const f = await filePick(); if (!f) return null;
+  const im = await loadImg(f).catch(() => null); const blob = im ? await shrink(im, LABEL_MAX_PX) : f;
+  sdkPromise ??= import(SDK_URL);
+  const Anthropic = (await sdkPromise).default;
+  const client = new Anthropic({ apiKey: apiKey(), dangerouslyAllowBrowser: true });
+  const prompt = `This photo shows part of a food package sold in Mexico. Find its expiry or best-before date (it may say CAD, Caducidad, Consumo preferente, Exp, BB or just a date near the lot number).
+- fecha: that date as YYYY-MM-DD. Mexican labels write day before month (12/05/26 is 12 May 2026). If only month and year are shown, use the last day of that month. null if there's no such date.
+- texto: the date exactly as printed, or null.
+Today is ${new Date().toISOString().slice(0, 10)}.`;
+  const req = { model: MODEL, max_tokens: 2000, messages: [{ role: "user", content: [
+    { type: "image", source: { type: "base64", media_type: "image/jpeg", data: await blobToB64(blob) } }, { type: "text", text: prompt }] }] };
+  let resp;
+  try { resp = await client.messages.create({ ...req, output_config: { effort: "low", format: { type: "json_schema", schema: EXP_SCHEMA } } }); }
+  catch (e) {
+    if (e instanceof Anthropic.AuthenticationError) throw new Error("Tu clave de la API no es válida. Revísala en Ajustes.");
+    if (!(e instanceof Anthropic.BadRequestError)) throw new Error("No se pudo conectar con la API. Revisa tu internet.");
+    resp = await client.messages.create({ ...req, output_config: { effort: "low" } });
+  }
+  const j = parseJSONLoose(resp.content.filter(b => b.type === "text").map(b => b.text).join(""));
+  return j?.fecha && /^\d{4}-\d{2}-\d{2}$/.test(j.fecha) ? j.fecha : null;
 }
 function parseJSONLoose(text) {
   try { return JSON.parse(text); } catch {}
@@ -512,7 +544,7 @@ function renderResult() {
     </div>
     ${p.ingredientes ? ingredientsHTML(p) : ""}
     <details><summary>Cómo se calculó</summary><ul><li>Base 100</li>${r.factors.map(f => `<li>${esc(f)}</li>`).join("")}</ul></details>
-    ${current.example ? "" : `<button class="btn line" id="to-cmp" style="width:100%">Comparar con otro producto</button>`}
+    ${current.example ? "" : `<div class="row"><button class="btn y" id="to-desp" style="flex:1">Guardar en mi despensa</button><button class="btn line" id="to-cmp" style="flex:1">Comparar</button></div><div id="desp-add"></div>`}
   </article>`;
   $("#edit").onclick = () => { current.editing = !current.editing; renderResult(); };
   if (ed) $("#apply").onclick = async () => {
@@ -528,6 +560,9 @@ function renderResult() {
     current.docId = await save(p, current.thumb, current.docId); renderResult();
   };
   const tc = $("#to-cmp"); if (tc) tc.onclick = () => { cmp[0] = { product: current.product }; cmp[1] = null; showTab("cmp"); };
+  const td = $("#to-desp"); if (td) td.onclick = async () => {
+    const host = $("#desp-add"); (await despensa()).addPanel(host, p, despDeps()); host.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  };
   const cp = $("#complete"); if (cp) cp.onclick = async () => {
     const got = await captureLabel($("#scan-cap"), { code: p.codigo_barras, title: "Completar " + (p.nombre || "producto") });
     if (got) showCaptured(got, p);
@@ -541,7 +576,9 @@ function renderResult() {
 async function openCode(code, msgEl = $("#scan-msg")) {
   const f = await findAny(code, msgEl); if (!f) return false;
   $("#scan-cap").innerHTML = ""; msgEl.innerHTML = "";
-  await showProduct(f); return true;
+  await showProduct(f);
+  despensa().then(d => d.onProductScanned(f.product)).then(n => { if (n) msgEl.innerHTML = `<div class="msg">✓ Tachado de tu lista del súper: ${esc(n)}</div>`; }).catch(() => {});
+  return true;
 }
 async function handleCode(code) {
   if (!code) return;
@@ -712,11 +749,30 @@ $("#install").onclick = async () => { if (!installEvt) return; installEvt.prompt
 /* =========================================================
    Tabs & boot
    ========================================================= */
+const VIEWS = ["scan", "cmp", "desp", "seg", "mas", "alert", "hist", "set"];
+const TAB_OF = { alert: "mas", hist: "mas", set: "mas" }; // views reached from the "Más" menu keep that tab lit
 function showTab(t) {
-  for (const k of ["scan", "cmp", "alert", "hist", "set"]) { $("#view-" + k).hidden = k !== t; const tb = $("#tab-" + k); if (tb) tb.setAttribute("aria-selected", k === t); }
+  for (const k of VIEWS) $("#view-" + k).hidden = k !== t;
+  for (const k of ["scan", "cmp", "desp", "seg", "mas"]) $("#tab-" + k).setAttribute("aria-selected", k === (TAB_OF[t] || t));
   if (t === "hist") renderHistory(); if (t === "cmp") renderCmp(); if (t === "alert") renderAlerts(); if (t === "set") { renderKeyState(); renderHistory(); }
+  if (t === "desp") despensa().then(d => despInit ? d.refresh() : (despInit = true, d.initDespensa($("#desp-root"), despDeps())));
+  if (t === "seg" && !segInit) { segInit = true; import("./seguridad.js").then(m => { segMod = m; m.initSeguridad($("#seg-root")); }); }
+  scrollTo({ top: 0 });
 }
-for (const k of ["scan", "cmp", "alert", "hist"]) $("#tab-" + k).onclick = () => showTab(k);
+for (const k of ["scan", "cmp", "desp", "seg", "mas"]) $("#tab-" + k).onclick = () => showTab(k);
+$("#view-mas").addEventListener("click", e => { const b = e.target.closest("[data-go]"); if (b) showTab(b.dataset.go); });
+
+/* Despensa and Seguridad load on first use */
+let despP = null, despInit = false, segInit = false, segMod = null;
+const despensa = () => despP ??= import("./despensa.js");
+function despDeps() {
+  return {
+    score: p => compute(p).score,
+    openCode: code => { showTab("scan"); openCode(code); },
+    betterThan: async item => { const f = await findAny(item.codigo); const a = f && alternatives(f.product, 1)[0]; return a ? { codigo: a[0], nombre: a[1], score: a[3] } : null; },
+    readExpiry: apiKey() ? readExpiryFromPhoto : null,
+  };
+}
 $("#open-settings").onclick = () => showTab("set");
 function refreshViews() { if (!$("#view-hist").hidden || !$("#view-set").hidden) renderHistory(); if (!$("#view-cmp").hidden) renderCmp(); if (!$("#view-alert").hidden) renderAlerts(); }
 $("#ver").textContent = "Versión " + VERSION + ".";
@@ -729,11 +785,17 @@ current = { example: true, product: { nombre: "Galletas con chispas de chocolate
 renderResult();
 loadAlerts();
 loadHistory().then(() => { if (history.length && current?.example) { current = null; renderResult(); } });
-loadIndex().then(() => {
+// product list loads once the first screen is drawn, so the app opens instantly
+(window.requestIdleCallback || (f => setTimeout(f, 300)))(() => loadIndex().then(() => {
   // download the rest of the product base in the background so it works offline in the store
   if (navigator.connection?.saveData) return;
   setTimeout(async () => { for (let k = 0; k < 10; k++) await shardFor(String(k)).catch(() => {}); }, 3000);
-});
+}));
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+// once the app is idle: icon badge and a notice for pantry items about to expire
+(window.requestIdleCallback || (f => setTimeout(f, 1500)))(() => despensa().then(d => d.updateBadge()).then(n => {
+  if (n && $("#scan-msg") && !$("#scan-msg").innerHTML) $("#scan-msg").innerHTML = `<div class="msg">${n} ${n === 1 ? "producto de tu despensa caduca" : "productos de tu despensa caducan"} en 3 días o menos. <button class="link" id="go-desp">Ver despensa</button></div>`;
+  $("#go-desp")?.addEventListener("click", () => showTab("desp"));
+}).catch(() => {}));
 // Test hook: lets automated checks run a lookup without a camera.
-window.__octagono = { handleCode, history: () => history };
+window.__octagono = { handleCode, history: () => history, seg: () => segMod?._seg };

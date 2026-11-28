@@ -4,3 +4,4 @@ node_modules/
 *.zip
 tools/cofepris_pdfs/
 tools/off_latin.log
+tools/seg_raw/

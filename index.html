@@ -47,6 +47,17 @@
     <div id="cmp-table"></div>
   </section>
 
+  <section id="view-desp" hidden><div id="desp-root" class="sec-root"></div></section>
+
+  <section id="view-seg" hidden><div id="seg-root" class="sec-root"></div></section>
+
+  <section id="view-mas" hidden>
+    <h2 class="h2">Más</h2>
+    <button class="menu-item" data-go="hist"><b>Historial</b><span>Todo lo que has escaneado</span></button>
+    <button class="menu-item" data-go="alert"><b>Alertas COFEPRIS <span class="flag" id="mas-alert-flag" hidden>!</span></b><span>Productos retirados, falsificados o robados</span></button>
+    <button class="menu-item" data-go="set"><b>Ajustes</b><span>Clave de la API, respaldo e instalación</span></button>
+  </section>
+
   <section id="view-alert" hidden>
     <h2 class="h2">Alertas COFEPRIS</h2>
     <p class="small muted" style="margin:0">Alertas sanitarias oficiales de alimentos, bebidas alcohólicas y suplementos. Cuando escaneas un producto con alerta, la app te avisa y te dice qué lotes revisar.</p>
@@ -100,8 +111,9 @@
 <nav class="tabbar" role="tablist">
   <button role="tab" id="tab-scan" aria-selected="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 7V3h4M17 3h4v4M21 17v4h-4M7 21H3v-4M7 8v8M10 8v8M13 8v8M17 8v8"/></svg>Escanear</button>
   <button role="tab" id="tab-cmp" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 4h6v16H4zM14 9h6v11h-6z"/></svg>Comparar</button>
-  <button role="tab" id="tab-alert" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3 2 20h20L12 3zM12 10v4M12 17v.5"/></svg>Alertas</button>
-  <button role="tab" id="tab-hist" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Historial</button>
+  <button role="tab" id="tab-desp" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 4h16v16H4zM4 10h16M10 7h4M10 14h4"/></svg>Despensa</button>
+  <button role="tab" id="tab-seg" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3.4 9 8 11 4.6-2 8-6 8-11V5l-8-3z"/></svg>Seguridad</button>
+  <button role="tab" id="tab-mas" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/></svg>Más<span class="dot" id="mas-dot" hidden></span></button>
 </nav>
 
 <div id="cam" class="cam" hidden>
@@ -117,7 +129,6 @@
 </div>
 
 <input type="file" id="file-in" accept="image/*" capture="environment" hidden>
-<script src="vendor/zxing.min.js"></script>
 <script type="module" src="app.js"></script>
 </body>
 </html>

@@ -33,9 +33,10 @@ const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) process
   await p.screenshot({ path: path.join(out, "2-resultado.png"), fullPage: true });
 
   // 2. history persisted in IndexedDB
-  await p.click("#tab-hist");
+  const openHist = async () => { await p.click("#tab-mas"); await p.click('[data-go="hist"]'); };
+  await openHist();
   ok((await p.$$(".hitem")).length === 1, "viewed product saved to history");
-  await p.reload(); await p.click("#tab-hist");
+  await p.reload(); await openHist();
   ok((await p.$$(".hitem")).length === 1, "history survives reload");
 
   // 3. live Open Food Facts lookup for a code not in the bundle
@@ -70,7 +71,7 @@ const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) process
   await p.waitForSelector(".res .warn", { timeout: 10000 }).catch(() => {});
   ok(await p.isVisible("text=PediaSure chocolate alterado"), `COFEPRIS warning on ${pedia}`);
   await p.screenshot({ path: path.join(out, "6-alerta-producto.png"), fullPage: true });
-  await p.click("#tab-alert");
+  await p.click("#tab-mas"); await p.click('[data-go="alert"]');
   ok((await p.$$(".aitem")).length >= 40, "alerts tab lists COFEPRIS alerts");
   ok(await p.isVisible("#alert-mine .warn"), "alerts tab flags products in history");
   await p.click('#alert-cats [data-cat="bebidas"]');
@@ -96,6 +97,38 @@ const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) process
   await p.click(".cap .cancel");
   await p.evaluate(() => localStorage.removeItem("octagono.apikey"));
 
+  // 5d. Despensa: save a scanned product with an expiry date, use it up, it moves to the shopping list
+  await p.click("#tab-scan");
+  await p.evaluate(c => { window.__octagono.handleCode(c); }, bundled);
+  await p.waitForSelector("#to-desp", { timeout: 10000 });
+  await p.click("#to-desp");
+  await p.click('#dp-exp [data-d="3"]'); await p.click("#dp-save");
+  await p.waitForSelector("text=Guardado en tu despensa", { timeout: 5000 }).catch(() => {});
+  await p.click("#tab-desp");
+  await p.waitForSelector(".pitem", { timeout: 5000 }).catch(() => {});
+  ok(await p.isVisible(".pitem >> text=Caduca en 3 días"), "pantry item saved with its expiry date");
+  await p.screenshot({ path: path.join(out, "8-despensa.png"), fullPage: true });
+  await p.click('.pitem [data-act="minus"]');
+  await p.click('#dp-view [data-v="lista"]');
+  await p.waitForSelector(".litem", { timeout: 8000 }).catch(() => {});
+  ok((await p.$$(".litem")).length === 1, "used-up item moves to the shopping list");
+  await p.evaluate(c => { window.__octagono.handleCode(c); }, bundled);
+  await p.waitForSelector("text=Tachado de tu lista", { timeout: 10000 }).catch(() => {});
+  ok(await p.isVisible("text=Tachado de tu lista"), "scanning a listed product crosses it off");
+
+  // 5e. Seguridad: crime around a point in Polanco, then the map
+  await p.click("#tab-seg");
+  await p.waitForFunction(() => window.__octagono.seg()?.ready(), null, { timeout: 15000 }).catch(() => {});
+  await p.evaluate(() => window.__octagono.seg().analyze(19.4326, -99.1945, "Polanco"));
+  await p.waitForSelector("#seg-res .res-head", { timeout: 5000 }).catch(() => {});
+  ok(await p.isVisible("#seg-res >> text=nivel de la zona") && await p.isVisible("#seg-res >> text=delitos a 500 m"), "safety summary for a CDMX point");
+  await p.screenshot({ path: path.join(out, "9-seguridad.png"), fullPage: true });
+  await p.click("#seg-showmap");
+  await p.waitForSelector("#seg-map .leaflet-pane", { timeout: 10000 }).catch(() => {});
+  ok(!!(await p.$("#seg-map .leaflet-pane")), "map loads on demand");
+  await p.evaluate(() => window.__octagono.seg().analyze(20.6597, -103.3496, "Guadalajara"));
+  ok(await p.isVisible("text=fuera de la Ciudad de México"), "points outside CDMX are explained");
+
   // 6. camera overlay opens and closes
   await p.click("#tab-scan"); await p.click("#scan-btn");
   await p.waitForSelector("#cam:not([hidden])", { timeout: 5000 }).catch(() => {});
@@ -109,7 +142,7 @@ const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) process
   await p.click("#open-settings");
   ok(await p.isVisible("text=Clave de la API de Claude"), "settings open");
   await p.emulateMedia({ colorScheme: "dark" });
-  await p.click("#tab-hist");
+  await openHist();
   await p.screenshot({ path: path.join(out, "5-historial-oscuro.png") });
 
   // 8. service worker registered
