@@ -204,14 +204,17 @@ function render(msg) {
   const shown = places.filter(p => p.dist <= R && (!kind || p.tipo === kind) && (!openOnly || isOpen(p.horario) === true));
   const L = list();
   body.innerHTML = `
-    <div class="tbox">
+    <div class="tbox search-box">
+      <span class="label">Buscar lugares</span>
+      <form class="row" data-form="geo" autocomplete="off"><input class="field" name="q" placeholder="Dirección o colonia" aria-label="Buscar dirección"><button class="btn">Buscar</button></form>
+      <button class="btn y" data-act="locate" style="width:100%">Usar mi ubicación</button>
+      ${saved.length ? `<div class="chips">${saved.map((p, i) => `<button data-saved="${i}">${esc(p.nombre)}</button>`).join("")}</div>` : ""}
+      <hr class="thin">
+      <span class="label">A qué distancia</span>
       <div class="chips" id="lg-mode">${Object.entries(MODES).map(([k, m]) => `<button data-mode="${k}" aria-pressed="${k === mode}">${m.label}</button>`).join("")}</div>
       <label class="slider" for="lg-min"><span><b id="lg-min-txt">${minutes} min</b> ${M.verb} <span class="muted" id="lg-r-txt">(≈ ${fmtDist(R)})</span></span>
         <input type="range" id="lg-min" min="${M.min}" max="${M.max}" step="${M.step}" value="${minutes}" aria-label="Minutos ${M.verb}"></label>
     </div>
-    <button class="btn y big" data-act="locate">Usar mi ubicación</button>
-    <form class="row" data-form="geo" autocomplete="off"><input class="field" name="q" placeholder="o busca una dirección o colonia" aria-label="Buscar dirección"><button class="btn line">Buscar</button></form>
-    ${saved.length ? `<div class="chips">${saved.map((p, i) => `<button data-saved="${i}">${esc(p.nombre)}</button>`).join("")}</div>` : ""}
     <div id="lg-msg">${msg || ""}</div>
     ${loading ? `<div class="msg loading">${esc(loading)}</div>` : ""}
     ${here ? `<div class="chips" id="lg-kind">${[["", "Todo"], ...Object.entries(KINDS)].map(([k, t]) => `<button data-kind="${k}" aria-pressed="${k === kind}">${t}</button>`).join("")}
