@@ -1,7 +1,7 @@
 import { num, norm, normCode, compute, fromOFF, unpack, refreshOffFlags, OFF_FIELDS } from "./logic.js";
 import { KINDS, splitIngredients, explainLocal } from "./ingredients.js";
 
-const VERSION = "1.8.1";
+const VERSION = "1.8.2";
 const SDK_URL = "https://cdn.jsdelivr.net/npm/@anthropic-ai/sdk@1.4.0/+esm";
 // Haiku 5.5: the user chose the fastest, cheapest model for reading labels (~USD 0.001 per label).
 const MODEL = "claude-haiku-5-5";
@@ -801,12 +801,14 @@ $("#ver").textContent = "Versión " + VERSION + ".";
 $("#check-update").onclick = async () => {
   const st = $("#update-state"); st.textContent = "Buscando…";
   try {
+    const online = await fetch("sw.js", { cache: "no-store" }).then(r => r.ok).catch(() => false);
+    if (!online) { st.textContent = "Sin conexión. Intenta cuando tengas internet."; return; }
+    // drop the saved copy of the app (history, pantry, lists and keys live elsewhere and stay)
+    for (const k of await caches.keys()) await caches.delete(k);
     const reg = await navigator.serviceWorker?.getRegistration();
-    const before = await fetch("sw.js", { cache: "no-store" }).then(r => r.text()).catch(() => "");
-    await reg?.update();
-    if (reg?.installing || reg?.waiting) { st.textContent = "Descargando la versión nueva…"; setTimeout(() => location.reload(), 1500); return; }
-    st.textContent = before ? "Ya tienes la versión más reciente. Recargando por si acaso…" : "Sin conexión. Intenta más tarde.";
-    if (before) setTimeout(() => location.reload(), 1200);
+    await reg?.update().catch(() => {});
+    st.textContent = "Descargando la versión más reciente…";
+    setTimeout(() => location.reload(), 800);
   } catch { st.textContent = "No se pudo revisar. Cierra la app por completo y ábrela de nuevo."; }
 };
 
