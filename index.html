@@ -49,10 +49,13 @@
 
   <section id="view-desp" hidden><div id="desp-root" class="sec-root"></div></section>
 
+  <section id="view-lug" hidden><div id="lug-root" class="sec-root"></div></section>
+
   <section id="view-seg" hidden><div id="seg-root" class="sec-root"></div></section>
 
   <section id="view-mas" hidden>
     <h2 class="h2">Más</h2>
+    <button class="menu-item" data-go="cmp"><b>Comparar</b><span>Dos productos lado a lado</span></button>
     <button class="menu-item" data-go="hist"><b>Historial</b><span>Todo lo que has escaneado</span></button>
     <button class="menu-item" data-go="alert"><b>Alertas COFEPRIS <span class="flag" id="mas-alert-flag" hidden>!</span></b><span>Productos retirados, falsificados o robados</span></button>
     <button class="menu-item" data-go="set"><b>Ajustes</b><span>Clave de la API, respaldo e instalación</span></button>
@@ -88,6 +91,12 @@
       <p class="small muted">¿No tienes clave? Créala en platform.claude.com → API Keys. La recarga mínima es de unos USD $5, que alcanzan para miles de etiquetas.</p>
     </div>
     <div class="block">
+      <label class="label" for="denue-in">Token del INEGI (directorio DENUE)</label>
+      <p class="small muted">Opcional. Con él, Lugares muestra todos los restaurantes y cafés registrados en el INEGI, con dirección y teléfono. Es gratis: regístrate con tu correo en <span class="sel">inegi.org.mx/servicios/api_denue.html</span> (liga “regístrate aquí”) y te llega el token.</p>
+      <div class="row"><input class="field" id="denue-in" autocomplete="off" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"><button class="btn line" id="denue-save">Guardar</button></div>
+      <p class="small" id="denue-state"></p>
+    </div>
+    <div class="block">
       <span class="label">Tu historial</span>
       <p class="small muted" id="hist-size"></p>
       <div class="row"><button class="btn line" id="export">Exportar respaldo</button><button class="btn line" id="import">Importar respaldo</button></div>
@@ -116,8 +125,8 @@
 
 <nav class="tabbar" role="tablist">
   <button role="tab" id="tab-scan" aria-selected="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 7V3h4M17 3h4v4M21 17v4h-4M7 21H3v-4M7 8v8M10 8v8M13 8v8M17 8v8"/></svg>Escanear</button>
-  <button role="tab" id="tab-cmp" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 4h6v16H4zM14 9h6v11h-6z"/></svg>Comparar</button>
   <button role="tab" id="tab-desp" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 4h16v16H4zM4 10h16M10 7h4M10 14h4"/></svg>Despensa</button>
+  <button role="tab" id="tab-lug" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M7 3v8M5 3v4a2 2 0 0 0 4 0V3M7 11v10M17 21V3c-2 0-4 2-4 7h4"/></svg>Lugares</button>
   <button role="tab" id="tab-seg" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3.4 9 8 11 4.6-2 8-6 8-11V5l-8-3z"/></svg>Seguridad</button>
   <button role="tab" id="tab-mas" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/></svg>Más<span class="dot" id="mas-dot" hidden></span></button>
 </nav>

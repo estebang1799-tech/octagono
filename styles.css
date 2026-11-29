@@ -194,3 +194,18 @@ td.best{font-weight:800;background:color-mix(in srgb,var(--tag) 35%,transparent)
 #dp-body,#seg-res .res{display:flex;flex-direction:column;gap:14px}
 .update-bar{position:fixed;left:0;right:0;bottom:calc(var(--tabbar) + env(safe-area-inset-bottom,0px));z-index:15;display:flex;align-items:center;gap:12px;justify-content:space-between;background:var(--fg);color:var(--bg);padding:10px max(16px,env(safe-area-inset-right,0px)) 10px max(16px,env(safe-area-inset-left,0px));font-size:14px;font-weight:600}
 .update-bar .btn{padding:8px 14px}
+/* Lugares */
+#lg-body{display:flex;flex-direction:column;gap:14px}
+.lgitem{display:grid;grid-template-columns:1fr auto;gap:12px;align-items:center;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);padding:11px 0}
+.lgitem .t{min-width:0;display:flex;flex-direction:column}
+.lgitem .t b{font-weight:600;overflow-wrap:anywhere}
+.lgitem .t span{font-size:12px;color:var(--muted)}
+.lgitem .d{font-size:13px;font-weight:700;text-align:right;font-variant-numeric:tabular-nums;color:var(--warn)}
+.lgitem .d{color:var(--fg)}
+i.open{font-style:normal;color:var(--good);font-weight:700}
+i.closed{font-style:normal;color:var(--bad);font-weight:700}
+.chk{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;padding:0 4px}
+.chk input{width:18px;height:18px;accent-color:var(--fg)}
+.stars{display:flex;gap:4px}
+.stars button{background:none;border:0;font-size:30px;line-height:1;color:var(--warn);padding:2px}
+.sel{user-select:all;-webkit-user-select:all;font-weight:600}

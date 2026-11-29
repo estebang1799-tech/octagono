@@ -1,7 +1,7 @@
 import { num, norm, normCode, compute, fromOFF, unpack, refreshOffFlags, OFF_FIELDS } from "./logic.js";
 import { KINDS, splitIngredients, explainLocal } from "./ingredients.js";
 
-const VERSION = "1.6.0";
+const VERSION = "1.7.0";
 const SDK_URL = "https://cdn.jsdelivr.net/npm/@anthropic-ai/sdk@1.4.0/+esm";
 // Haiku 5.5: the user chose the fastest, cheapest model for reading labels (~USD 0.001 per label).
 const MODEL = "claude-haiku-5-5";
@@ -707,6 +707,17 @@ $("#key-save").onclick = () => {
   if (!v.startsWith("sk-ant-")) { $("#key-state").textContent = "Esa clave no parece de Anthropic; debe empezar con sk-ant-."; return; }
   store.set("octagono.apikey", v); renderKeyState();
 };
+function renderDenueState() {
+  const t = denueToken();
+  $("#denue-state").textContent = t ? `Token guardado (termina en …${t.slice(-4)}).` : "Sin token: Lugares usa solo OpenStreetMap.";
+  $("#denue-in").value = "";
+}
+$("#denue-save").onclick = () => {
+  const v = $("#denue-in").value.trim();
+  if (!v) { store.set("octagono.denue", null); return renderDenueState(); }
+  if (!/^[0-9a-f-]{20,}$/i.test(v)) { $("#denue-state").textContent = "Ese token no tiene el formato del INEGI (letras, números y guiones)."; return; }
+  store.set("octagono.denue", v); renderDenueState();
+};
 $("#key-test").onclick = async () => {
   const st = $("#key-test-state"), key = apiKey();
   if (!key) { st.textContent = "Primero guarda tu clave."; return; }
@@ -749,21 +760,31 @@ $("#install").onclick = async () => { if (!installEvt) return; installEvt.prompt
 /* =========================================================
    Tabs & boot
    ========================================================= */
-const VIEWS = ["scan", "cmp", "desp", "seg", "mas", "alert", "hist", "set"];
-const TAB_OF = { alert: "mas", hist: "mas", set: "mas" }; // views reached from the "Más" menu keep that tab lit
+const VIEWS = ["scan", "cmp", "desp", "lug", "seg", "mas", "alert", "hist", "set"];
+const TAB_OF = { cmp: "mas", alert: "mas", hist: "mas", set: "mas" }; // views reached from the "Más" menu keep that tab lit
 function showTab(t) {
   for (const k of VIEWS) $("#view-" + k).hidden = k !== t;
-  for (const k of ["scan", "cmp", "desp", "seg", "mas"]) $("#tab-" + k).setAttribute("aria-selected", k === (TAB_OF[t] || t));
-  if (t === "hist") renderHistory(); if (t === "cmp") renderCmp(); if (t === "alert") renderAlerts(); if (t === "set") { renderKeyState(); renderHistory(); }
+  for (const k of ["scan", "desp", "lug", "seg", "mas"]) $("#tab-" + k).setAttribute("aria-selected", k === (TAB_OF[t] || t));
+  if (t === "hist") renderHistory(); if (t === "cmp") renderCmp(); if (t === "alert") renderAlerts(); if (t === "set") { renderKeyState(); renderDenueState(); renderHistory(); }
   if (t === "desp") despensa().then(d => despInit ? d.refresh() : (despInit = true, d.initDespensa($("#desp-root"), despDeps())));
+  if (t === "lug" && !lugInit) { lugInit = true; import("./lugares.js").then(m => { lugMod = m; m.initLugares($("#lug-root"), lugDeps()); }); }
   if (t === "seg" && !segInit) { segInit = true; import("./seguridad.js").then(m => { segMod = m; m.initSeguridad($("#seg-root")); }); }
   scrollTo({ top: 0 });
 }
-for (const k of ["scan", "cmp", "desp", "seg", "mas"]) $("#tab-" + k).onclick = () => showTab(k);
+for (const k of ["scan", "desp", "lug", "seg", "mas"]) $("#tab-" + k).onclick = () => showTab(k);
 $("#view-mas").addEventListener("click", e => { const b = e.target.closest("[data-go]"); if (b) showTab(b.dataset.go); });
 
 /* Despensa and Seguridad load on first use */
-let despP = null, despInit = false, segInit = false, segMod = null;
+let despP = null, despInit = false, segInit = false, segMod = null, lugInit = false, lugMod = null;
+const denueToken = () => store.get("octagono.denue");
+function lugDeps() {
+  return {
+    denueToken,
+    savedPlaces: () => { try { return JSON.parse(localStorage.getItem("octagono.lugares") || "[]"); } catch { return []; } },
+    riskNear: async (lat, lon, hour) => (await import("./seguridad.js")).riskNear(lat, lon, hour),
+    openSettings: () => showTab("set"),
+  };
+}
 const despensa = () => despP ??= import("./despensa.js");
 function despDeps() {
   return {
@@ -821,4 +842,4 @@ if ("serviceWorker" in navigator) {
   $("#go-desp")?.addEventListener("click", () => showTab("desp"));
 }).catch(() => {}));
 // Test hook: lets automated checks run a lookup without a camera.
-window.__octagono = { handleCode, history: () => history, seg: () => segMod?._seg };
+window.__octagono = { handleCode, history: () => history, seg: () => segMod?._seg, lug: () => lugMod?._lg };

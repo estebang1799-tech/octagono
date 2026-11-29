@@ -197,5 +197,31 @@ const addDays = (iso, n) => { const d = new Date(iso + "T12:00:00"); d.setDate(d
 const dayCount = () => Math.round((new Date(DATA.meta.hasta + "T12:00:00") - new Date(PTS.inicio + "T12:00:00")) / 864e5);
 const fdate = iso => new Date(iso + "T12:00:00").toLocaleDateString("es-MX", { day: "numeric", month: "short", year: "numeric" });
 
+/** Loads the crime data without drawing the tab (used by the Lugares tab). */
+let dataP = null;
+export function ensureData() {
+  if (DATA) return Promise.resolve();
+  return dataP ??= Promise.all([fetch("db/seg.json").then(r => r.json()), fetch("db/seg_pts.json").then(r => r.json())]).then(([d, p]) => {
+    DATA = d; PTS = p;
+    DATA.cuad.forEach(c => { c.tot = c.cur.reduce((a, b) => a + b, 0); c.ptot = c.prev.reduce((a, b) => a + b, 0); c.bbox = bbox(c.poly); });
+  }).catch(e => { dataP = null; throw e; });
+}
+/** Crime around a point: total in 12 months within `radius` m, how many in the 4-hour window that contains
+ *  `hour`, the zone level, and whether the point is in CDMX at all. */
+export async function riskNear(lat, lon, hour, radius = 300) {
+  await ensureData();
+  const cuad = DATA.cuad.find(c => lat >= c.bbox[0] && lat <= c.bbox[2] && lon >= c.bbox[1] && lon <= c.bbox[3] && inPoly(lat, lon, c.poly));
+  if (!cuad) return { inCdmx: false };
+  const k = Math.cos(lat * Math.PI / 180) * 111320, h0 = Math.floor(hour / 4) * 4;
+  let total = 0, inWindow = 0;
+  for (const r of PTS.rows) {
+    const dy = (r[0] / 1e4 - lat) * 110574, dx = (r[1] / 1e4 - lon) * k;
+    if (dx * dx + dy * dy > radius * radius) continue;
+    total++; if (r[4] >= h0 && r[4] < h0 + 4) inWindow++;
+  }
+  const lv = levelOf(cuad.pct);
+  return { inCdmx: true, total, inWindow, window: `${h0}–${h0 + 4} h`, level: lv.name, color: lv.color, pct: cuad.pct };
+}
+
 // test hook
 export const _seg = { analyze: (lat, lon, label) => analyze(lat, lon, label), ready: () => !!DATA };

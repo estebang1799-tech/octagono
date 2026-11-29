@@ -54,7 +54,7 @@ const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) process
   await p.click(".cap .cancel");
 
   // 5. compare via search
-  await p.click("#tab-cmp");
+  await p.click("#tab-mas"); await p.click('[data-go="cmp"]');
   const firstWord = await p.evaluate(async () => (await (await fetch("db/index.json")).json()).rows.find(r => r[3] != null)[1].split(" ")[0]);
   await p.fill('[data-q="0"]', firstWord); await p.click('[data-hits="0"] button[data-code]');
   await p.waitForSelector('.cmp-col [data-clear="0"]', { timeout: 15000 }).catch(() => {});
@@ -128,6 +128,39 @@ const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) process
   ok(!!(await p.$("#seg-map .leaflet-pane")), "map loads on demand");
   await p.evaluate(() => window.__octagono.seg().analyze(20.6597, -103.3496, "Guadalajara"));
   ok(await p.isVisible("text=fuera de la Ciudad de México"), "points outside CDMX are explained");
+
+  // 5f. Lugares: OpenStreetMap + DENUE (both answered with fixtures in their real formats), merge, filters, list
+  await p.route(/overpass/, r => r.fulfill({ contentType: "application/json", body: JSON.stringify({ elements: [
+    { type: "node", id: 1, lat: 19.4330, lon: -99.1940, tags: { amenity: "cafe", name: "Café Prueba", cuisine: "coffee_shop", opening_hours: "24/7", website: "https://cafe.example" } },
+    { type: "node", id: 2, lat: 19.4340, lon: -99.1950, tags: { amenity: "restaurant", name: "Taquería La Prueba", cuisine: "mexican;tacos", opening_hours: "Mo off" } },
+    { type: "way", id: 3, center: { lat: 19.4315, lon: -99.1960 }, tags: { amenity: "restaurant", name: "Sushi Demo", cuisine: "sushi" } },
+  ] }) }));
+  await p.route(/inegi\.org\.mx\/app\/api\/denue/, r => r.fulfill({ contentType: "text/plain", body: JSON.stringify([
+    { Id: "100", Nombre: "TAQUERIA LA PRUEBA", Clase_actividad: "Restaurantes con servicio de preparación de tacos y tortas", Estrato: "6 a 10 personas",
+      Tipo_vialidad: "CALLE", Calle: "HOMERO", Num_Exterior: "100", Colonia: "POLANCO V SECCION", Telefono: "5555555555", Latitud: "19.43405", Longitud: "-99.19502" },
+    { Id: "101", Nombre: "FONDA DOÑA DEMO", Clase_actividad: "Restaurantes con servicio de preparación de alimentos a la carta o de comida corrida",
+      Calle: "MASARYK", Num_Exterior: "20", Colonia: "POLANCO", Latitud: "19.4320", Longitud: "-99.1930" },
+    { Id: "102", Nombre: "FERRETERIA NO", Clase_actividad: "Comercio al por menor en ferreterías", Latitud: "19.4325", Longitud: "-99.1946" },
+  ]) }));
+  await p.evaluate(() => localStorage.setItem("octagono.denue", "11111111-2222-3333-4444-555555555555"));
+  await p.click("#tab-lug");
+  await p.waitForFunction(() => window.__octagono.lug(), null, { timeout: 10000 });
+  await p.evaluate(() => window.__octagono.lug().load(19.4326, -99.1945, "Polanco"));
+  await p.waitForSelector(".lgitem", { timeout: 10000 }).catch(() => {});
+  ok((await p.$$(".lgitem")).length === 4, "OSM and DENUE merged, non-food business dropped");
+  ok(await p.isVisible(".lgitem >> text=Abierto"), "opening hours shown");
+  await p.click('#lg-kind [data-kind="cafe"]');
+  ok((await p.$$(".lgitem")).length === 1, "filter by type");
+  await p.screenshot({ path: path.join(out, "10-lugares.png"), fullPage: true });
+  await p.click('#lg-kind [data-kind=""]');
+  await p.click('.lgitem >> text=Taquería La Prueba');
+  await p.waitForFunction(() => /Zona de nivel/.test(document.querySelector("#lg-risk")?.textContent || ""), null, { timeout: 15000 }).catch(() => {});
+  ok(await p.isVisible("#lg-risk >> text=Zona de nivel"), "safety at the chosen hour");
+  ok(await p.isVisible("text=5555555555"), "DENUE phone merged into the OSM place");
+  await p.screenshot({ path: path.join(out, "11-lugar.png"), fullPage: true });
+  await p.click('[data-act="fui"]'); await p.click('[data-star="4"]');
+  await p.click('#lg-view [data-v="lista"]');
+  ok(await p.isVisible(".lgitem >> text=★★★★"), "rated place appears in my list");
 
   // 6. camera overlay opens and closes
   await p.click("#tab-scan"); await p.click("#scan-btn");
