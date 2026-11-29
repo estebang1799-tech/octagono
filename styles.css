@@ -209,3 +209,10 @@ i.closed{font-style:normal;color:var(--bad);font-weight:700}
 .stars{display:flex;gap:4px}
 .stars button{background:none;border:0;font-size:30px;line-height:1;color:var(--warn);padding:2px}
 .sel{user-select:all;-webkit-user-select:all;font-weight:600}
+.tbox{display:flex;flex-direction:column;gap:10px;border:2px solid var(--fg);padding:12px}
+.slider{display:flex;flex-direction:column;gap:6px;font-size:15px}
+.slider input{width:100%;accent-color:var(--fg);height:28px}
+.chips.tags span{border:1.5px solid var(--line);padding:4px 8px;font-size:12px;font-weight:600}
+.msg.loading{animation:pulse 1.2s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.55}}
+.lgitem .d .muted{font-weight:400;font-size:12px}

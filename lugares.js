@@ -10,9 +10,14 @@ const store = {
   get: (k, d) => { try { return JSON.parse(localStorage.getItem(k) || "null") ?? d; } catch { return d; } },
   set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
 };
-const RADIUS = 800;
 const OVERPASS = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter"];
-const DENUE = "https://www.inegi.org.mx/app/api/denue/v1/consulta/Buscar/todos";
+const DENUE = "https://www.inegi.org.mx/app/api/denue/v1/consulta/Buscar";
+// Search radius from travel time. Straight-line metres per minute, allowing for streets that don't go straight
+// (walking ~4.8 km/h) and Mexico City traffic (~15 km/h by car).
+const MODES = {
+  pie: { label: "Caminando", verb: "caminando", mPerMin: 60, min: 5, max: 30, step: 5 },
+  auto: { label: "En coche", verb: "en coche", mPerMin: 220, min: 5, max: 20, step: 5 },
+};
 const KINDS = { cafe: "Café", restaurante: "Restaurante", rapida: "Comida rápida", bar: "Bar" };
 const CUISINE = {
   mexican: "Mexicana", tacos: "Tacos", taco: "Tacos", burrito: "Burritos", japanese: "Japonesa", sushi: "Sushi", ramen: "Ramen",
@@ -22,13 +27,26 @@ const CUISINE = {
   vegetarian: "Vegetariana", vegan: "Vegana", coffee_shop: "Café", breakfast: "Desayunos", sandwich: "Sándwiches", bakery: "Panadería",
   ice_cream: "Helados", donut: "Donas", juice: "Jugos", regional: "Regional", international: "Internacional", asian: "Asiática",
 };
+// OpenStreetMap tags worth showing, as [tag, value test, label]
+const FEATURES = [
+  ["outdoor_seating", /yes/, "Terraza"], ["takeaway", /yes|only/, "Para llevar"], ["delivery", /yes/, "A domicilio"],
+  ["internet_access", /wlan|yes/, "Wifi"], ["wheelchair", /yes/, "Accesible en silla de ruedas"], ["payment:cards", /yes/, "Acepta tarjeta"],
+  ["payment:credit_cards", /yes/, "Acepta tarjeta"], ["reservation", /yes|recommended|required/, "Reservaciones"], ["diet:vegetarian", /yes|only/, "Opciones vegetarianas"],
+  ["diet:vegan", /yes|only/, "Opciones veganas"], ["air_conditioning", /yes/, "Aire acondicionado"], ["smoking", /^no$/, "No se fuma"],
+  ["dog", /yes/, "Se admiten perros"], ["breakfast", /yes/, "Desayunos"], ["live_music", /yes/, "Música en vivo"],
+];
 
 let root = null, here = null, places = [], kind = "", openOnly = false, view = "cerca", detailId = null, hourPick = null, deps = null;
+let mode = "pie", minutes = 10, fetched = 0, loading = "";
+const radius = () => minutes * MODES[mode].mPerMin;
+const cache = new Map(); // recent searches: "lat,lon,radius" -> {t, osm, denue}
 const list = () => store.get("octagono.comida", {});
 const saveList = l => store.set("octagono.comida", l);
 
 export function initLugares(el, d) {
   root = el; deps = d;
+  const pref = store.get("octagono.lugares.modo", null);
+  if (pref && MODES[pref.mode]) { mode = pref.mode; minutes = pref.minutes; }
   root.innerHTML = `<h2 class="h2">Comer cerca</h2>
     <div class="chips" id="lg-view"><button data-v="cerca" aria-pressed="true">Cerca de mí</button><button data-v="lista" aria-pressed="false">Mi lista</button></div>
     <div id="lg-body"></div>`;
@@ -36,6 +54,7 @@ export function initLugares(el, d) {
   root.addEventListener("click", onClick);
   root.addEventListener("submit", onSubmit);
   root.addEventListener("change", onChange);
+  root.addEventListener("input", onInput);
   render();
 }
 
@@ -56,67 +75,77 @@ async function geocode(q) {
     load(+r[0].lat, +r[0].lon, r[0].display_name.split(",").slice(0, 2).join(","));
   } catch { setMsg(`<div class="msg err">Sin conexión para buscar direcciones.</div>`); }
 }
+/** Both sources run at once; results show as soon as the first one answers. */
 async function load(lat, lon, label) {
   here = { lat, lon, label }; detailId = null;
-  setMsg(`<div class="msg">Buscando restaurantes y cafés cerca de ${esc(label)}…</div>`);
-  const token = deps.denueToken();
-  const [osm, denue] = await Promise.allSettled([fetchOSM(lat, lon), token ? fetchDENUE(lat, lon, token) : Promise.resolve(null)]);
-  const a = osm.status === "fulfilled" ? osm.value : null, b = denue.status === "fulfilled" ? denue.value : null;
-  if (!a && !b) {
-    places = [];
-    return setMsg(`<div class="msg err">No se pudieron consultar los lugares. Revisa tu conexión e intenta de nuevo.</div>`);
-  }
-  places = merge(a || [], b || []).map(p => ({ ...p, dist: distance(lat, lon, p.lat, p.lon) })).filter(p => p.dist <= RADIUS).sort((x, y) => x.dist - y.dist);
-  const notes = [];
-  if (!a) notes.push("OpenStreetMap no respondió; faltan horarios y tipo de comida.");
-  if (token && !b) notes.push("El DENUE no respondió o tu token no es válido (revísalo en Ajustes).");
-  if (!token) notes.push(`Con un token gratis del INEGI aparecen todos los negocios registrados. <button class="link small" data-act="ajustes">Agregarlo en Ajustes</button>`);
-  setMsg(notes.length ? `<p class="small muted" style="margin:0">${notes.join(" ")}</p>` : "");
-  render();
+  const R = radius(), key = `${lat.toFixed(3)},${lon.toFixed(3)},${R}`, token = deps.denueToken();
+  const hit = cache.get(key);
+  let osm = null, denue = null, osmDone = false, denueDone = !token;
+  const show = () => {
+    places = merge(osm || [], denue || []).map(p => ({ ...p, dist: distance(lat, lon, p.lat, p.lon) })).sort((x, y) => x.dist - y.dist);
+    fetched = R;
+    const waiting = [!osmDone && "OpenStreetMap", !denueDone && "el INEGI"].filter(Boolean);
+    loading = waiting.length ? `Buscando en ${waiting.join(" y ")}…` : "";
+    const notes = [];
+    if (osmDone && !osm) notes.push("OpenStreetMap no respondió; faltan horarios y tipo de comida.");
+    if (token && denueDone && !denue) notes.push("El INEGI no respondió o tu token no es válido (revísalo en Ajustes).");
+    if (!token) notes.push(`Con un token gratis del INEGI aparecen todos los negocios registrados. <button class="link small" data-act="ajustes">Agregarlo en Ajustes</button>`);
+    if (osmDone && denueDone && !osm && !denue) { places = []; return render(`<div class="msg err">No se pudieron consultar los lugares. Revisa tu conexión e intenta de nuevo.</div>`); }
+    render(notes.length ? `<p class="small muted" style="margin:0">${notes.join(" ")}</p>` : "");
+  };
+  if (hit && Date.now() - hit.t < 15 * 60e3) { osm = hit.osm; denue = hit.denue; osmDone = denueDone = true; return show(); }
+  places = []; loading = "Buscando lugares…"; render();
+  const o = fetchOSM(lat, lon, R).then(v => { osm = v; }, () => {}).finally(() => { osmDone = true; if (here?.lat === lat) show(); });
+  const d = token ? fetchDENUE(lat, lon, R, token).then(v => { denue = v; }, () => {}).finally(() => { denueDone = true; if (here?.lat === lat) show(); }) : null;
+  await Promise.all([o, d]);
+  if (osm || denue) cache.set(key, { t: Date.now(), osm, denue });
 }
-async function fetchOSM(lat, lon) {
-  const q = `[out:json][timeout:20];(nwr["amenity"~"^(restaurant|cafe|fast_food|ice_cream|bar|pub|food_court)$"](around:${RADIUS},${lat},${lon}););out center tags 400;`;
-  for (const url of OVERPASS) {
-    try {
-      const r = await fetch(url, { method: "POST", body: "data=" + encodeURIComponent(q), headers: { "Content-Type": "application/x-www-form-urlencoded" } });
-      if (!r.ok) continue;
-      const j = await r.json();
-      return (j.elements || []).map(e => {
-        const t = e.tags || {}, la = e.lat ?? e.center?.lat, lo = e.lon ?? e.center?.lon;
-        if (!t.name || la == null) return null;
-        const am = t.amenity;
-        return { id: "osm:" + e.type + e.id, nombre: t.name, lat: la, lon: lo,
-          tipo: am === "cafe" ? "cafe" : am === "fast_food" || am === "food_court" ? "rapida" : am === "bar" || am === "pub" ? "bar" : am === "ice_cream" ? "cafe" : "restaurante",
-          cocina: (t.cuisine || "").split(";").map(c => CUISINE[c.trim()] || null).filter(Boolean),
-          horario: t.opening_hours || null, web: t.website || t["contact:website"] || null, tel: t.phone || t["contact:phone"] || null,
-          dir: [t["addr:street"], t["addr:housenumber"]].filter(Boolean).join(" ") || null, veg: /yes|only/.test(t["diet:vegetarian"] || "") };
-      }).filter(Boolean);
-    } catch { /* try the next mirror */ }
-  }
-  throw new Error("osm");
+function timeout(ms) { const c = new AbortController(); setTimeout(() => c.abort(), ms); return c.signal; }
+async function fetchOSM(lat, lon, R) {
+  const q = `[out:json][timeout:15];(nwr["amenity"~"^(restaurant|cafe|fast_food|ice_cream|bar|pub|food_court)$"]["name"](around:${R},${lat},${lon}););out center tags 800;`;
+  // ask every mirror at once and keep the first good answer
+  const j = await Promise.any(OVERPASS.map(url => fetch(url, { method: "POST", body: "data=" + encodeURIComponent(q),
+    headers: { "Content-Type": "application/x-www-form-urlencoded" }, signal: timeout(15000) }).then(r => r.ok ? r.json() : Promise.reject())));
+  return (j.elements || []).map(e => {
+    const t = e.tags || {}, la = e.lat ?? e.center?.lat, lo = e.lon ?? e.center?.lon;
+    if (!t.name || la == null) return null;
+    const am = t.amenity;
+    return { id: "osm:" + e.type + e.id, nombre: t.name, lat: la, lon: lo,
+      tipo: am === "cafe" || am === "ice_cream" ? "cafe" : am === "fast_food" || am === "food_court" ? "rapida" : am === "bar" || am === "pub" ? "bar" : "restaurante",
+      cocina: (t.cuisine || "").split(";").map(c => CUISINE[c.trim()] || null).filter(Boolean),
+      horario: t.opening_hours || null, web: t.website || t["contact:website"] || null, tel: t.phone || t["contact:phone"] || null,
+      dir: [t["addr:street"], t["addr:housenumber"]].filter(Boolean).join(" ") || null,
+      extras: [...new Set(FEATURES.filter(([k, re]) => re.test(t[k] || "")).map(f => f[2]))],
+      menu: t["website:menu"] || t.menu || null, insta: t["contact:instagram"] || null, fb: t["contact:facebook"] || null,
+      correo: t.email || t["contact:email"] || null, marca: t.brand || null, desc: t.description || null };
+  }).filter(Boolean);
 }
-async function fetchDENUE(lat, lon, token) {
-  const r = await fetch(`${DENUE}/${lat.toFixed(6)},${lon.toFixed(6)}/${RADIUS}/${encodeURIComponent(token)}`);
-  const txt = await r.text();
-  if (!r.ok || !txt.trim().startsWith("[")) throw new Error("denue");
-  return JSON.parse(txt).filter(e => /restaurante|cafeter|preparaci[oó]n de (alimentos|otros alimentos)|fuentes de sodas|bares|cantinas/i.test(e.Clase_actividad || "")).map(e => {
+async function fetchDENUE(lat, lon, R, token) {
+  // one query per kind of place keeps the answer small (asking for every business in the area is slow)
+  const ask = word => fetch(`${DENUE}/${encodeURIComponent(word)}/${lat.toFixed(6)},${lon.toFixed(6)}/${Math.min(R, 5000)}/${encodeURIComponent(token)}`, { signal: timeout(20000) })
+    .then(r => r.text()).then(t => t.trim().startsWith("[") ? JSON.parse(t) : Promise.reject(new Error(t.slice(0, 80))));
+  let rows = (await Promise.allSettled(["restaurantes", "cafeterías", "bares"].map(ask))).filter(r => r.status === "fulfilled").flatMap(r => r.value);
+  if (!rows.length && R <= 1500) rows = await ask("todos"); // keyword search gave nothing: fall back to everything nearby
+  const seen = new Set();
+  return rows.filter(e => !seen.has(e.Id) && seen.add(e.Id) && /restaurante|cafeter|preparaci[oó]n de (alimentos|otros alimentos)|fuentes de sodas|bares|cantinas/i.test(e.Clase_actividad || "")).map(e => {
     const c = e.Clase_actividad || "";
     return { id: "denue:" + e.Id, nombre: tidy(e.Nombre || e.Razon_social), lat: +e.Latitud, lon: +e.Longitud,
       tipo: /cafeter|fuentes de sodas|never/i.test(c) ? "cafe" : /bares|cantinas/i.test(c) ? "bar" : /autoservicio|para llevar|tacos y tortas|antojitos|pizzas|hamburguesas/i.test(c) ? "rapida" : "restaurante",
       cocina: /mariscos|pescados/i.test(c) ? ["Mariscos"] : /tacos y tortas/i.test(c) ? ["Tacos y tortas"] : /antojitos/i.test(c) ? ["Antojitos"] : /pizzas|hamburguesas|pollos/i.test(c) ? ["Pizza, hamburguesas o pollo"] : [],
-      horario: null, web: e.Sitio_internet || null, tel: e.Telefono || null,
-      dir: [tidy(e.Tipo_vialidad), tidy(e.Calle), e.Num_Exterior, e.Colonia ? "col. " + tidy(e.Colonia) : ""].filter(Boolean).join(" ").trim() || null,
-      empleados: e.Estrato || null };
+      horario: null, web: e.Sitio_internet || null, tel: e.Telefono || null, correo: e.Correo_e || null, extras: [],
+      dir: [tidy(e.Tipo_vialidad), tidy(e.Calle), e.Num_Exterior, e.Colonia ? "col. " + tidy(e.Colonia) : "", e.CP ? "C.P. " + e.CP : ""].filter(Boolean).join(" ").trim() || null,
+      inegi: { razon: e.Razon_social ? tidy(e.Razon_social) : null, actividad: c || null, tamano: e.Estrato || null,
+        plaza: e.CentroComercial ? tidy(e.CentroComercial) : null, local: e.NumLocal || null } };
   }).filter(p => p.nombre && Number.isFinite(p.lat));
 }
 const tidy = s => String(s || "").toLowerCase().replace(/(^|[\s(.\-])\S/g, m => m.toUpperCase()).trim();
 /** The same place often exists in both sources: join when names are alike and they're within 80 m. */
 function merge(osm, denue) {
-  const out = [...osm], used = new Set();
+  const out = osm.map(o => ({ ...o })), used = new Set();
   for (const d of denue) {
     const nd = norm(d.nombre).split(" ").filter(w => w.length > 2);
-    const m = osm.find(o => !used.has(o.id) && distance(o.lat, o.lon, d.lat, d.lon) < 80 && nd.some(w => norm(o.nombre).includes(w)));
-    if (m) { used.add(m.id); Object.assign(m, { dir: m.dir || d.dir, tel: m.tel || d.tel, web: m.web || d.web, empleados: d.empleados, cocina: m.cocina.length ? m.cocina : d.cocina }); }
+    const m = out.find(o => o.id.startsWith("osm:") && !used.has(o.id) && distance(o.lat, o.lon, d.lat, d.lon) < 80 && nd.some(w => norm(o.nombre).includes(w)));
+    if (m) { used.add(m.id); Object.assign(m, { dir: m.dir || d.dir, tel: m.tel || d.tel, web: m.web || d.web, correo: m.correo || d.correo, inegi: d.inegi, cocina: m.cocina.length ? m.cocina : d.cocina }); }
     else out.push(d);
   }
   return out;
@@ -165,43 +194,69 @@ const HOURS_ES = s => s.replace(/Mo/g, "Lu").replace(/Tu/g, "Ma").replace(/We/g,
 
 /* ---------- rendering ---------- */
 function setMsg(h) { const m = $("#lg-msg", root); if (m) m.innerHTML = h; else render(h); }
+const mins = (m, md = mode) => Math.max(1, Math.round(m / MODES[md].mPerMin));
 function render(msg) {
   $("#lg-view", root).querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === view));
   const body = $("#lg-body", root);
   if (detailId) return renderDetail(body);
   if (view === "lista") return renderList(body);
-  const saved = deps.savedPlaces();
-  const shown = places.filter(p => (!kind || p.tipo === kind) && (!openOnly || isOpen(p.horario) === true));
+  const saved = deps.savedPlaces(), M = MODES[mode], R = radius();
+  const shown = places.filter(p => p.dist <= R && (!kind || p.tipo === kind) && (!openOnly || isOpen(p.horario) === true));
   const L = list();
   body.innerHTML = `
+    <div class="tbox">
+      <div class="chips" id="lg-mode">${Object.entries(MODES).map(([k, m]) => `<button data-mode="${k}" aria-pressed="${k === mode}">${m.label}</button>`).join("")}</div>
+      <label class="slider" for="lg-min"><span><b id="lg-min-txt">${minutes} min</b> ${M.verb} <span class="muted" id="lg-r-txt">(≈ ${fmtDist(R)})</span></span>
+        <input type="range" id="lg-min" min="${M.min}" max="${M.max}" step="${M.step}" value="${minutes}" aria-label="Minutos ${M.verb}"></label>
+    </div>
     <button class="btn y big" data-act="locate">Usar mi ubicación</button>
     <form class="row" data-form="geo" autocomplete="off"><input class="field" name="q" placeholder="o busca una dirección o colonia" aria-label="Buscar dirección"><button class="btn line">Buscar</button></form>
     ${saved.length ? `<div class="chips">${saved.map((p, i) => `<button data-saved="${i}">${esc(p.nombre)}</button>`).join("")}</div>` : ""}
     <div id="lg-msg">${msg || ""}</div>
+    ${loading ? `<div class="msg loading">${esc(loading)}</div>` : ""}
     ${here ? `<div class="chips" id="lg-kind">${[["", "Todo"], ...Object.entries(KINDS)].map(([k, t]) => `<button data-kind="${k}" aria-pressed="${k === kind}">${t}</button>`).join("")}
       <label class="chk"><input type="checkbox" id="lg-open" ${openOnly ? "checked" : ""}> Abierto ahora</label></div>
-      <p class="small muted" style="margin:0">${shown.length} lugares a menos de ${RADIUS} m de ${esc(here.label)}.</p>
+      <p class="small muted" style="margin:0">${shown.length} lugares a ${minutes} min ${M.verb} de ${esc(here.label)}.</p>
       <div>${shown.map(p => { const o = isOpen(p.horario), mine = L[p.id];
         return `<button class="lgitem" data-id="${esc(p.id)}"><span class="t"><b>${esc(p.nombre)}</b>
-          <span>${esc([KINDS[p.tipo], ...p.cocina.slice(0, 2)].join(" · "))}${o === true ? ` · <i class="open">Abierto</i>` : o === false ? ` · <i class="closed">Cerrado</i>` : ""}</span></span>
-          <span class="d">${mine?.estado === "fui" ? `${"★".repeat(mine.rating || 0)}<br>` : mine?.estado === "quiero" ? "Quiero ir<br>" : ""}${fmtDist(p.dist)}</span></button>`; }).join("")
-        || `<p class="muted small">No hay lugares con esos filtros.</p>`}</div>` : ""}`;
+          <span>${esc([...new Set([KINDS[p.tipo], ...p.cocina.slice(0, 2)])].join(" · "))}${o === true ? ` · <i class="open">Abierto</i>` : o === false ? ` · <i class="closed">Cerrado</i>` : ""}${p.extras?.length ? " · " + esc(p.extras.slice(0, 2).join(" · ")) : ""}</span></span>
+          <span class="d">${mine?.estado === "fui" ? `${"★".repeat(mine.rating || 0)}<br>` : mine?.estado === "quiero" ? "Quiero ir<br>" : ""}${mins(p.dist)} min<br><span class="muted">${fmtDist(p.dist)}</span></span></button>`; }).join("")
+        || (loading ? "" : `<p class="muted small">No hay lugares con esos filtros. Prueba con más minutos.</p>`)}</div>` : ""}`;
 }
+const url = u => /^https?:/.test(u) ? u : "https://" + u;
+const social = (v, base) => v ? (/^https?:/.test(v) ? v : base + v.replace(/^@/, "")) : null;
 async function renderDetail(body) {
   const p = places.find(x => x.id === detailId) || list()[detailId]?.lugar;
   if (!p) { detailId = null; return render(); }
   const mine = list()[detailId] || {}, o = isOpen(p.horario);
   const hour = hourPick ?? new Date().getHours();
+  const dist = here ? distance(here.lat, here.lon, p.lat, p.lon) : null;
   const maps = `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lon}`;
+  const reviews = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.nombre + " " + (p.dir || ""))}`;
+  const g = p.inegi || {};
+  const links = [p.web && [url(p.web), "Sitio web"], p.menu && [url(p.menu), "Menú"], social(p.insta, "https://instagram.com/") && [social(p.insta, "https://instagram.com/"), "Instagram"],
+    social(p.fb, "https://facebook.com/") && [social(p.fb, "https://facebook.com/"), "Facebook"]].filter(Boolean);
   body.innerHTML = `<button class="link" data-act="back" style="align-self:flex-start">← Volver</button>
     <article class="res"><hr>
       <div><h2 style="font-size:22px">${esc(p.nombre)}</h2>
-        <div class="small muted">${esc([KINDS[p.tipo], ...p.cocina].join(" · "))}${p.dist != null ? " · " + fmtDist(p.dist) : ""}</div></div>
+        <div class="small muted">${esc([...new Set([KINDS[p.tipo], ...(p.cocina || [])]), p.marca && p.marca !== p.nombre ? "Cadena: " + p.marca : null].filter(Boolean).join(" · "))}</div></div>
+      ${dist != null ? `<div class="stats" style="grid-template-columns:repeat(3,1fr)"><div><b>${fmtDist(dist)}</b><span>distancia</span></div>
+        <div><b>${mins(dist, "pie")} min</b><span>caminando</span></div><div><b>${mins(dist, "auto")} min</b><span>en coche</span></div></div>` : ""}
       ${p.horario ? `<p style="margin:0"><b style="color:${o ? "var(--good)" : o === false ? "var(--bad)" : "inherit"}">${o ? "Abierto ahora" : o === false ? "Cerrado ahora" : "Horario"}</b> · <span class="small">${esc(HOURS_ES(p.horario))}</span></p>` : `<p class="small muted" style="margin:0">Sin horario publicado.</p>`}
-      ${p.dir ? `<p style="margin:0">${esc(p.dir)}</p>` : ""}
-      ${p.tel ? `<p style="margin:0">Tel. <span class="sel">${esc(p.tel)}</span></p>` : ""}
-      ${p.web ? `<a href="${esc(/^https?:/.test(p.web) ? p.web : "https://" + p.web)}" target="_blank" rel="noopener">Sitio web</a>` : ""}
-      <a class="btn line" href="${maps}" target="_blank" rel="noopener" style="text-decoration:none">Cómo llegar</a>
+      ${p.desc ? `<p style="margin:0">${esc(p.desc)}</p>` : ""}
+      ${p.extras?.length ? `<div class="chips tags">${p.extras.map(x => `<span>${esc(x)}</span>`).join("")}</div>` : ""}
+      <div class="row"><a class="btn line" href="${maps}" target="_blank" rel="noopener" style="flex:1;text-decoration:none">Cómo llegar</a>
+        <a class="btn line" href="${reviews}" target="_blank" rel="noopener" style="flex:1;text-decoration:none">Reseñas y fotos</a></div>
+      <div><div class="label" style="margin-bottom:4px">Contacto</div>
+        ${p.dir ? `<p style="margin:0">${esc(p.dir)}${g.plaza ? ` · En ${esc(g.plaza)}${g.local ? ", local " + esc(g.local) : ""}` : ""}</p>` : ""}
+        ${p.tel ? `<p style="margin:0">Tel. <span class="sel">${esc(p.tel)}</span></p>` : ""}
+        ${p.correo ? `<p style="margin:0">Correo: <span class="sel">${esc(p.correo)}</span></p>` : ""}
+        ${links.length ? `<p style="margin:4px 0 0;display:flex;gap:14px;flex-wrap:wrap">${links.map(([h, t]) => `<a href="${esc(h)}" target="_blank" rel="noopener">${t}</a>`).join("")}</p>` : ""}
+        ${!p.dir && !p.tel && !p.correo && !links.length ? `<p class="small muted" style="margin:0">Sin datos de contacto publicados.</p>` : ""}</div>
+      ${g.actividad || g.tamano || g.razon ? `<div><div class="label" style="margin-bottom:4px">Registro oficial (INEGI)</div>
+        ${g.actividad ? `<p style="margin:0" class="small">${esc(g.actividad)}</p>` : ""}
+        ${g.tamano ? `<p style="margin:0" class="small">Tamaño: ${esc(g.tamano)}</p>` : ""}
+        ${g.razon && norm(g.razon) !== norm(p.nombre) ? `<p style="margin:0" class="small">Razón social: ${esc(g.razon)}</p>` : ""}</div>` : ""}
       <div><div class="label" style="margin-bottom:6px">Seguridad a la hora que vas</div>
         <div class="chips" id="lg-hour">${[["Ahora", new Date().getHours()], ["Desayuno", 9], ["Comida", 14], ["Cena", 21], ["Noche", 23]].map(([t, h]) => `<button data-hour="${h}" aria-pressed="${h === hour}">${t}</button>`).join("")}</div>
         <div id="lg-risk" class="small muted" style="margin-top:8px">Calculando…</div></div>
@@ -235,12 +290,14 @@ function onClick(e) {
   if (act === "back") { detailId = null; hourPick = null; return render(); }
   const sv = t.closest("[data-saved]"); if (sv) { const p = deps.savedPlaces()[+sv.dataset.saved]; if (p) load(p.lat, p.lon, p.nombre); return; }
   const k = t.closest("[data-kind]"); if (k) { kind = k.dataset.kind; return render(); }
+  const md = t.closest("[data-mode]");
+  if (md && md.dataset.mode !== mode) { mode = md.dataset.mode; minutes = Math.min(Math.max(minutes, MODES[mode].min), MODES[mode].max); return applyRadius(); }
   const it = t.closest(".lgitem"); if (it) { detailId = it.dataset.id; hourPick = null; render(); return scrollTo({ top: 0 }); }
   const h = t.closest("[data-hour]"); if (h) { hourPick = +h.dataset.hour; return render(); }
   const p = places.find(x => x.id === detailId) || list()[detailId]?.lugar;
   if (!p) return;
   const L = list(), id = detailId, cur = L[id] || {};
-  const lugar = { nombre: p.nombre, tipo: p.tipo, cocina: p.cocina, lat: p.lat, lon: p.lon, horario: p.horario, dir: p.dir, tel: p.tel, web: p.web };
+  const { dist, ...lugar } = p; // everything shown in the detail is kept, so it opens the same from the list
   if (act === "quiero" || act === "fui") { L[id] = { ...cur, estado: act, lugar, fecha: cur.fecha || new Date().toISOString().slice(0, 10) }; saveList(L); return render(); }
   if (act === "quitar") { delete L[id]; saveList(L); return render(); }
   const st = t.closest("[data-star]"); if (st) { L[id] = { ...cur, rating: +st.dataset.star }; saveList(L); return render(); }
@@ -249,7 +306,20 @@ function onSubmit(e) {
   const f = e.target.closest("[data-form=geo]"); if (!f) return;
   e.preventDefault(); const q = f.q.value.trim(); if (q.length >= 3) geocode(q);
 }
+/* the slider only redraws its label while dragging; letting go applies the new radius */
+function onInput(e) {
+  if (e.target.id !== "lg-min") return;
+  minutes = +e.target.value;
+  $("#lg-min-txt", root).textContent = `${minutes} min`; $("#lg-r-txt", root).textContent = `(≈ ${fmtDist(radius())})`;
+}
+/** A smaller radius filters what's loaded (instant); a bigger one searches again. */
+function applyRadius() {
+  store.set("octagono.lugares.modo", { mode, minutes });
+  if (here && radius() > fetched) return load(here.lat, here.lon, here.label);
+  render();
+}
 function onChange(e) {
+  if (e.target.id === "lg-min") { minutes = +e.target.value; return applyRadius(); }
   if (e.target.id === "lg-open") { openOnly = e.target.checked; return render(); }
   if (e.target.id === "lg-note") { const L = list(); if (L[detailId]) { L[detailId].nota = e.target.value.trim(); saveList(L); } }
 }

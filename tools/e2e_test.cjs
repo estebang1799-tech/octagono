@@ -131,9 +131,10 @@ const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) process
 
   // 5f. Lugares: OpenStreetMap + DENUE (both answered with fixtures in their real formats), merge, filters, list
   await p.route(/overpass/, r => r.fulfill({ contentType: "application/json", body: JSON.stringify({ elements: [
-    { type: "node", id: 1, lat: 19.4330, lon: -99.1940, tags: { amenity: "cafe", name: "Café Prueba", cuisine: "coffee_shop", opening_hours: "24/7", website: "https://cafe.example" } },
+    { type: "node", id: 1, lat: 19.4330, lon: -99.1940, tags: { amenity: "cafe", name: "Café Prueba", cuisine: "coffee_shop", opening_hours: "24/7", website: "https://cafe.example", outdoor_seating: "yes", internet_access: "wlan", "contact:instagram": "cafeprueba" } },
     { type: "node", id: 2, lat: 19.4340, lon: -99.1950, tags: { amenity: "restaurant", name: "Taquería La Prueba", cuisine: "mexican;tacos", opening_hours: "Mo off" } },
     { type: "way", id: 3, center: { lat: 19.4315, lon: -99.1960 }, tags: { amenity: "restaurant", name: "Sushi Demo", cuisine: "sushi" } },
+    { type: "node", id: 4, lat: 19.4370, lon: -99.1945, tags: { amenity: "bar", name: "Bar Lejano" } },
   ] }) }));
   await p.route(/inegi\.org\.mx\/app\/api\/denue/, r => r.fulfill({ contentType: "text/plain", body: JSON.stringify([
     { Id: "100", Nombre: "TAQUERIA LA PRUEBA", Clase_actividad: "Restaurantes con servicio de preparación de tacos y tortas", Estrato: "6 a 10 personas",
@@ -147,12 +148,22 @@ const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) process
   await p.waitForFunction(() => window.__octagono.lug(), null, { timeout: 10000 });
   await p.evaluate(() => window.__octagono.lug().load(19.4326, -99.1945, "Polanco"));
   await p.waitForSelector(".lgitem", { timeout: 10000 }).catch(() => {});
-  ok((await p.$$(".lgitem")).length === 4, "OSM and DENUE merged, non-food business dropped");
+  ok((await p.$$(".lgitem")).length === 5, "OSM and DENUE merged, non-food business dropped");
+  await p.$eval("#lg-min", el => { el.value = "5"; el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); });
+  ok((await p.$$(".lgitem")).length === 4 && await p.isVisible("text=a 5 min caminando"), "5 min walking leaves out the place 490 m away");
+  await p.click('#lg-mode [data-mode="auto"]');
+  await p.waitForSelector(".lgitem", { timeout: 10000 }).catch(() => {});
+  ok((await p.$$(".lgitem")).length === 5 && await p.isVisible("text=en coche"), "car mode searches a wider area");
+  await p.click('#lg-mode [data-mode="pie"]');
   ok(await p.isVisible(".lgitem >> text=Abierto"), "opening hours shown");
   await p.click('#lg-kind [data-kind="cafe"]');
   ok((await p.$$(".lgitem")).length === 1, "filter by type");
   await p.screenshot({ path: path.join(out, "10-lugares.png"), fullPage: true });
   await p.click('#lg-kind [data-kind=""]');
+  await p.click('.lgitem >> text=Café Prueba');
+  ok(await p.isVisible(".tags >> text=Terraza") && await p.isVisible("text=Reseñas y fotos") && await p.isVisible("text=Instagram"), "detail shows features, reviews link and social media");
+  ok(await p.isVisible(".stats >> text=caminando") && await p.isVisible(".stats >> text=en coche"), "detail shows walking and driving time");
+  await p.click('[data-act="back"]');
   await p.click('.lgitem >> text=Taquería La Prueba');
   await p.waitForFunction(() => /Zona de nivel/.test(document.querySelector("#lg-risk")?.textContent || ""), null, { timeout: 15000 }).catch(() => {});
   ok(await p.isVisible("#lg-risk >> text=Zona de nivel"), "safety at the chosen hour");
