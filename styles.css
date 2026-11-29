@@ -218,3 +218,16 @@ i.closed{font-style:normal;color:var(--bad);font-weight:700}
 .lgitem .d .muted{font-weight:400;font-size:12px}
 hr.thin{border:0;border-top:1px solid var(--line);margin:2px 0}
 .search-box .label{margin-bottom:-4px}
+/* Lugares map */
+.lg-map-wrap{position:relative}
+#lg-map{height:min(62vh,480px);border:2px solid var(--fg)}
+.lg-here{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:500;padding:8px 14px;box-shadow:0 2px 8px rgba(0,0,0,.25)}
+.map-legend{display:flex;flex-wrap:wrap;gap:12px;color:var(--muted)}
+.map-legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+.leaflet-popup-content{font-family:var(--f-body);font-size:13px;line-height:1.4}
+.leaflet-popup-content .link{font-size:13px;margin-top:4px}
+/* keep Leaflet's own layers (z-index 400+) below the app's tab bar and banners */
+#lg-map,#seg-map{position:relative;z-index:0;isolation:isolate}
+.seg2{display:grid;grid-template-columns:1fr 1fr;border:2px solid var(--fg)}
+.seg2 button{border:0;background:var(--bg);padding:10px;font-weight:700}
+.seg2 button[aria-pressed="true"]{background:var(--fg);color:var(--bg)}

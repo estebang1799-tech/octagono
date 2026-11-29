@@ -37,7 +37,7 @@ const FEATURES = [
 ];
 
 let root = null, here = null, places = [], kind = "", openOnly = false, view = "cerca", detailId = null, hourPick = null, deps = null;
-let mode = "pie", minutes = 10, fetched = 0, loading = "";
+let mode = "pie", minutes = 10, fetched = 0, loading = "", display = "lista";
 const radius = () => minutes * MODES[mode].mPerMin;
 const cache = new Map(); // recent searches: "lat,lon,radius" -> {t, osm, denue}
 const list = () => store.get("octagono.comida", {});
@@ -77,7 +77,7 @@ async function geocode(q) {
 }
 /** Both sources run at once; results show as soon as the first one answers. */
 async function load(lat, lon, label) {
-  here = { lat, lon, label }; detailId = null;
+  here = { lat, lon, label }; detailId = null; mapView = null;
   const R = radius(), key = `${lat.toFixed(3)},${lon.toFixed(3)},${R}`, token = deps.denueToken();
   const hit = cache.get(key);
   let osm = null, denue = null, osmDone = false, denueDone = !token;
@@ -219,12 +219,56 @@ function render(msg) {
     ${loading ? `<div class="msg loading">${esc(loading)}</div>` : ""}
     ${here ? `<div class="chips" id="lg-kind">${[["", "Todo"], ...Object.entries(KINDS)].map(([k, t]) => `<button data-kind="${k}" aria-pressed="${k === kind}">${t}</button>`).join("")}
       <label class="chk"><input type="checkbox" id="lg-open" ${openOnly ? "checked" : ""}> Abierto ahora</label></div>
+      <div class="seg2" id="lg-disp" role="group" aria-label="Ver como"><button data-disp="lista" aria-pressed="${display === "lista"}">Lista</button><button data-disp="mapa" aria-pressed="${display === "mapa"}">Mapa</button></div>
       <p class="small muted" style="margin:0">${shown.length} lugares a ${minutes} min ${M.verb} de ${esc(here.label)}.</p>
-      <div>${shown.map(p => { const o = isOpen(p.horario), mine = L[p.id];
+      ${display === "mapa" ? `<div class="lg-map-wrap"><div id="lg-map"></div><button class="btn y lg-here" data-act="here" hidden>Buscar en esta zona</button></div>
+        <div class="map-legend small">${Object.entries(KIND_COLOR).map(([k, c]) => `<span><i style="background:${c}"></i>${KINDS[k]}</span>`).join("")}<span><i style="background:#9a9a9a"></i>Cerrado</span></div>` : ""}
+      <div ${display === "mapa" ? "hidden" : ""}>${shown.map(p => { const o = isOpen(p.horario), mine = L[p.id];
         return `<button class="lgitem" data-id="${esc(p.id)}"><span class="t"><b>${esc(p.nombre)}</b>
           <span>${esc([...new Set([KINDS[p.tipo], ...p.cocina.slice(0, 2)])].join(" · "))}${o === true ? ` · <i class="open">Abierto</i>` : o === false ? ` · <i class="closed">Cerrado</i>` : ""}${p.extras?.length ? " · " + esc(p.extras.slice(0, 2).join(" · ")) : ""}</span></span>
           <span class="d">${mine?.estado === "fui" ? `${"★".repeat(mine.rating || 0)}<br>` : mine?.estado === "quiero" ? "Quiero ir<br>" : ""}${mins(p.dist)} min<br><span class="muted">${fmtDist(p.dist)}</span></span></button>`; }).join("")
         || (loading ? "" : `<p class="muted small">No hay lugares con esos filtros. Prueba con más minutos.</p>`)}</div>` : ""}`;
+  if (here && display === "mapa") drawMap(shown);
+}
+
+/* ---------- map (Leaflet + OpenStreetMap tiles, loaded on first use) ---------- */
+const KIND_COLOR = { cafe: "#8a5a2b", restaurante: "#d0301e", rapida: "#e08a00", bar: "#6b3fa0" };
+let leafletP = null, map = null, mapView = null;
+function loadLeaflet() {
+  return leafletP ??= new Promise((res, rej) => {
+    if (window.L) return res(window.L);
+    const css = document.createElement("link"); css.rel = "stylesheet"; css.href = "vendor/leaflet/leaflet.css"; document.head.append(css);
+    const s = document.createElement("script"); s.src = "vendor/leaflet/leaflet.js"; s.onload = () => res(window.L); s.onerror = () => { leafletP = null; rej(); }; document.head.append(s);
+  });
+}
+async function drawMap(shown) {
+  let L;
+  try { L = await loadLeaflet(); } catch { const el = $("#lg-map", root); if (el) el.innerHTML = `<div class="msg err">No se pudo cargar el mapa. Revisa tu conexión.</div>`; return; }
+  const el = $("#lg-map", root); if (!el) return;
+  // the list re-renders often; the map is rebuilt each time but keeps where you were looking
+  if (map) { mapView = { center: map.getCenter(), zoom: map.getZoom() }; map.remove(); map = null; }
+  map = L.map(el, { preferCanvas: true, zoomControl: true });
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(map);
+  L.circle([here.lat, here.lon], { radius: radius(), color: "#0b0b0b", weight: 2, fill: true, fillOpacity: 0.04 }).addTo(map);
+  L.circleMarker([here.lat, here.lon], { radius: 8, color: "#fff", weight: 3, fillColor: "#1a73e8", fillOpacity: 1 }).addTo(map).bindTooltip(here.label);
+  for (const p of shown) {
+    const closed = isOpen(p.horario) === false;
+    L.circleMarker([p.lat, p.lon], { radius: 7, color: "#fff", weight: 1.5, fillColor: closed ? "#9a9a9a" : KIND_COLOR[p.tipo], fillOpacity: .95 })
+      .addTo(map)
+      .bindPopup(`<b>${esc(p.nombre)}</b><br>${esc([KINDS[p.tipo], ...p.cocina.slice(0, 1)].join(" · "))} · ${mins(p.dist)} min<br><button class="link" data-open="${esc(p.id)}">Ver detalle</button>`);
+  }
+  if (mapView) map.setView(mapView.center, mapView.zoom);
+  else map.fitBounds(L.latLng(here.lat, here.lon).toBounds(radius() * 2.1));
+  // Leaflet stops clicks inside popups from reaching the page, so wire the button when a popup opens
+  map.on("popupopen", ev => ev.popup.getElement()?.querySelector("[data-open]")?.addEventListener("click", b => {
+    detailId = b.currentTarget.dataset.open; hourPick = null; render(); scrollTo({ top: 0 });
+  }));
+  const searchHere = $(".lg-here", root);
+  map.on("moveend", () => {
+    const c = map.getCenter();
+    if (searchHere) searchHere.hidden = distance(here.lat, here.lon, c.lat, c.lng) < radius() * 0.4;
+  });
+  setTimeout(() => map?.invalidateSize(), 60);
 }
 const url = u => /^https?:/.test(u) ? u : "https://" + u;
 const social = (v, base) => v ? (/^https?:/.test(v) ? v : base + v.replace(/^@/, "")) : null;
@@ -295,6 +339,9 @@ function onClick(e) {
   const k = t.closest("[data-kind]"); if (k) { kind = k.dataset.kind; return render(); }
   const md = t.closest("[data-mode]");
   if (md && md.dataset.mode !== mode) { mode = md.dataset.mode; minutes = Math.min(Math.max(minutes, MODES[mode].min), MODES[mode].max); return applyRadius(); }
+  const ds = t.closest("[data-disp]"); if (ds) { display = ds.dataset.disp; mapView = null; return render(); }
+  if (act === "here" && map) { const c = map.getCenter(); mapView = null; return load(c.lat, c.lng, "esta zona del mapa"); }
+  const op = t.closest("[data-open]"); if (op) { detailId = op.dataset.open; hourPick = null; render(); return scrollTo({ top: 0 }); }
   const it = t.closest(".lgitem"); if (it) { detailId = it.dataset.id; hourPick = null; render(); return scrollTo({ top: 0 }); }
   const h = t.closest("[data-hour]"); if (h) { hourPick = +h.dataset.hour; return render(); }
   const p = places.find(x => x.id === detailId) || list()[detailId]?.lugar;
@@ -332,4 +379,4 @@ function distance(a, b, c, d) { const k = Math.cos(a * Math.PI / 180) * 111320, 
 const fmtDist = m => m < 1000 ? `${m} m` : `${(m / 1000).toFixed(1)} km`;
 
 // test hook
-export const _lg = { load: (lat, lon, label) => load(lat, lon, label) };
+export const _lg = { load: (lat, lon, label) => load(lat, lon, label), map: () => map };

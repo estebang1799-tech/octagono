@@ -155,6 +155,19 @@ const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) process
   await p.waitForSelector(".lgitem", { timeout: 10000 }).catch(() => {});
   ok((await p.$$(".lgitem")).length === 5 && await p.isVisible("text=en coche"), "car mode searches a wider area");
   await p.click('#lg-mode [data-mode="pie"]');
+  // map view: markers with popups that open the detail, and "search this area" after panning
+  await p.click('#lg-disp [data-disp="mapa"]');
+  await p.waitForFunction(() => window.__octagono.lug().map()?.getContainer().querySelector(".leaflet-pane"), null, { timeout: 15000 }).catch(() => {});
+  ok(await p.isVisible("#lg-map") && await p.isVisible(".map-legend"), "map view with legend");
+  await p.screenshot({ path: path.join(out, "12-lugares-mapa.png") });
+  await p.evaluate(() => { const m = window.__octagono.lug().map(); m.eachLayer(l => { if (l.getPopup?.() && /Café Prueba/.test(l.getPopup().getContent())) l.openPopup(); }); });
+  await p.click('.leaflet-popup [data-open]');
+  ok(await p.isVisible("#lg-body h2 >> text=Café Prueba"), "marker popup opens the place detail");
+  await p.click('[data-act="back"]');
+  await p.waitForFunction(() => window.__octagono.lug().map()?.getContainer().isConnected, null, { timeout: 10000 }).catch(() => {});
+  await p.evaluate(() => { const m = window.__octagono.lug().map(); m.panBy([300, 300], { animate: false }); m.fire("moveend"); });
+  ok(await p.isVisible(".lg-here"), "panning offers to search this area");
+  await p.click('#lg-disp [data-disp="lista"]');
   ok(await p.isVisible(".lgitem >> text=Abierto"), "opening hours shown");
   await p.click('#lg-kind [data-kind="cafe"]');
   ok((await p.$$(".lgitem")).length === 1, "filter by type");
