@@ -149,18 +149,9 @@ td.best{font-weight:800;background:color-mix(in srgb,var(--tag) 35%,transparent)
 .litem span{display:flex;flex-direction:column;min-width:0}
 .litem .small{color:var(--good)}
 .litem.done b{text-decoration:line-through;color:var(--muted)}
-/* Seguridad */
+/* saved places (chip with delete button) */
 .place{display:inline-flex}
 .place button+button{border-left:0;padding:6px 8px}
-.bars{display:flex;flex-direction:column;gap:6px}
-.bar-row{display:grid;grid-template-columns:minmax(0,1fr) 34% 32px;gap:8px;align-items:center;font-size:13px}
-.bar-row i{display:block;height:10px;background:var(--fg)}
-.bar-row b{text-align:right;font-variant-numeric:tabular-nums}
-.hours{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;align-items:end;height:80px}
-.hours div{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:4px;height:100%}
-.hours i{display:block;width:100%;background:var(--muted)}
-.hours span{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
-#seg-map{height:min(70vh,460px);border:2px solid var(--fg)}
 /* COFEPRIS alerts */
 .warn{border:3px solid var(--bad);padding:12px;display:flex;flex-direction:column;gap:6px}
 .warn b.t{font-size:15px;line-height:1.3}
@@ -191,7 +182,7 @@ td.best{font-weight:800;background:color-mix(in srgb,var(--tag) 35%,transparent)
 .cam-bar .row{justify-content:center}
 .cam-bar .btn{min-width:120px}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
-#dp-body,#seg-res .res{display:flex;flex-direction:column;gap:14px}
+#dp-body{display:flex;flex-direction:column;gap:14px}
 .update-bar{position:fixed;left:0;right:0;bottom:calc(var(--tabbar) + env(safe-area-inset-bottom,0px));z-index:15;display:flex;align-items:center;gap:12px;justify-content:space-between;background:var(--fg);color:var(--bg);padding:10px max(16px,env(safe-area-inset-right,0px)) 10px max(16px,env(safe-area-inset-left,0px));font-size:14px;font-weight:600}
 .update-bar .btn{padding:8px 14px}
 /* Lugares */
@@ -227,7 +218,7 @@ hr.thin{border:0;border-top:1px solid var(--line);margin:2px 0}
 .leaflet-popup-content{font-family:var(--f-body);font-size:13px;line-height:1.4}
 .leaflet-popup-content .link{font-size:13px;margin-top:4px}
 /* keep Leaflet's own layers (z-index 400+) below the app's tab bar and banners */
-#lg-map,#seg-map{position:relative;z-index:0;isolation:isolate}
+#lg-map{position:relative;z-index:0;isolation:isolate}
 .seg2{display:grid;grid-template-columns:1fr 1fr;border:2px solid var(--fg)}
 .seg2 button{border:0;background:var(--bg);padding:10px;font-weight:700}
 .seg2 button[aria-pressed="true"]{background:var(--fg);color:var(--bg)}

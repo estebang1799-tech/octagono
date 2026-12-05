@@ -116,18 +116,7 @@ const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) process
   await p.waitForSelector("text=Tachado de tu lista", { timeout: 10000 }).catch(() => {});
   ok(await p.isVisible("text=Tachado de tu lista"), "scanning a listed product crosses it off");
 
-  // 5e. Seguridad: crime around a point in Polanco, then the map
-  await p.click("#tab-seg");
-  await p.waitForFunction(() => window.__octagono.seg()?.ready(), null, { timeout: 15000 }).catch(() => {});
-  await p.evaluate(() => window.__octagono.seg().analyze(19.4326, -99.1945, "Polanco"));
-  await p.waitForSelector("#seg-res .res-head", { timeout: 5000 }).catch(() => {});
-  ok(await p.isVisible("#seg-res >> text=nivel de la zona") && await p.isVisible("#seg-res >> text=delitos a 500 m"), "safety summary for a CDMX point");
-  await p.screenshot({ path: path.join(out, "9-seguridad.png"), fullPage: true });
-  await p.click("#seg-showmap");
-  await p.waitForSelector("#seg-map .leaflet-pane", { timeout: 10000 }).catch(() => {});
-  ok(!!(await p.$("#seg-map .leaflet-pane")), "map loads on demand");
-  await p.evaluate(() => window.__octagono.seg().analyze(20.6597, -103.3496, "Guadalajara"));
-  ok(await p.isVisible("text=fuera de la Ciudad de México"), "points outside CDMX are explained");
+  ok(!(await p.$("#tab-seg")) && !(await p.$("#view-seg")), "Seguridad tab is gone");
 
   // 5f. Lugares: OpenStreetMap + DENUE (both answered with fixtures in their real formats), merge, filters, list
   await p.route(/overpass/, r => r.fulfill({ contentType: "application/json", body: JSON.stringify({ elements: [
@@ -149,6 +138,8 @@ const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) process
   await p.evaluate(() => window.__octagono.lug().load(19.4326, -99.1945, "Polanco"));
   await p.waitForSelector(".lgitem", { timeout: 10000 }).catch(() => {});
   ok((await p.$$(".lgitem")).length === 5, "OSM and DENUE merged, non-food business dropped");
+  await p.fill('[data-form="save"] input', "Casa"); await p.click('[data-form="save"] button');
+  ok(await p.isVisible('[data-saved] >> text=Casa'), "a searched place can be saved for later");
   await p.$eval("#lg-min", el => { el.value = "5"; el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); });
   ok((await p.$$(".lgitem")).length === 4 && await p.isVisible("text=a 5 min caminando"), "5 min walking leaves out the place 490 m away");
   await p.click('#lg-mode [data-mode="auto"]');
@@ -178,8 +169,7 @@ const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) process
   ok(await p.isVisible(".stats >> text=caminando") && await p.isVisible(".stats >> text=en coche"), "detail shows walking and driving time");
   await p.click('[data-act="back"]');
   await p.click('.lgitem >> text=Taquería La Prueba');
-  await p.waitForFunction(() => /Zona de nivel/.test(document.querySelector("#lg-risk")?.textContent || ""), null, { timeout: 15000 }).catch(() => {});
-  ok(await p.isVisible("#lg-risk >> text=Zona de nivel"), "safety at the chosen hour");
+  ok(!(await p.$("text=Seguridad a la hora que vas")), "no safety block in the place detail");
   ok(await p.isVisible("text=5555555555"), "DENUE phone merged into the OSM place");
   await p.screenshot({ path: path.join(out, "11-lugar.png"), fullPage: true });
   await p.click('[data-act="fui"]'); await p.click('[data-star="4"]');

@@ -36,11 +36,13 @@ const FEATURES = [
   ["dog", /yes/, "Se admiten perros"], ["breakfast", /yes/, "Desayunos"], ["live_music", /yes/, "Música en vivo"],
 ];
 
-let root = null, here = null, places = [], kind = "", openOnly = false, view = "cerca", detailId = null, hourPick = null, deps = null;
+let root = null, here = null, places = [], kind = "", openOnly = false, view = "cerca", detailId = null, deps = null;
 let mode = "pie", minutes = 10, fetched = 0, loading = "", display = "lista";
 const radius = () => minutes * MODES[mode].mPerMin;
 const cache = new Map(); // recent searches: "lat,lon,radius" -> {t, osm, denue}
 const list = () => store.get("octagono.comida", {});
+const PLACES_KEY = "octagono.lugares"; // saved places (Casa, Trabajo…)
+const savedPlaces = () => store.get(PLACES_KEY, []);
 const saveList = l => store.set("octagono.comida", l);
 
 export function initLugares(el, d) {
@@ -200,7 +202,7 @@ function render(msg) {
   const body = $("#lg-body", root);
   if (detailId) return renderDetail(body);
   if (view === "lista") return renderList(body);
-  const saved = deps.savedPlaces(), M = MODES[mode], R = radius();
+  const saved = savedPlaces(), M = MODES[mode], R = radius();
   const shown = places.filter(p => p.dist <= R && (!kind || p.tipo === kind) && (!openOnly || isOpen(p.horario) === true));
   const L = list();
   body.innerHTML = `
@@ -208,7 +210,8 @@ function render(msg) {
       <span class="label">Buscar lugares</span>
       <form class="row" data-form="geo" autocomplete="off"><input class="field" name="q" placeholder="Dirección o colonia" aria-label="Buscar dirección"><button class="btn">Buscar</button></form>
       <button class="btn y" data-act="locate" style="width:100%">Usar mi ubicación</button>
-      ${saved.length ? `<div class="chips">${saved.map((p, i) => `<button data-saved="${i}">${esc(p.nombre)}</button>`).join("")}</div>` : ""}
+      ${saved.length ? `<div class="chips">${saved.map((p, i) => `<span class="place"><button data-saved="${i}">${esc(p.nombre)}</button><button data-unsave="${i}" aria-label="Borrar ${esc(p.nombre)}">×</button></span>`).join("")}</div>` : ""}
+      ${here && !saved.some(s => s.lat === here.lat && s.lon === here.lon) ? `<form class="row" data-form="save" autocomplete="off"><input class="field" name="n" placeholder="Guardar este lugar como… (Casa, Trabajo)" aria-label="Nombre del lugar"><button class="btn line">Guardar</button></form>` : ""}
       <hr class="thin">
       <span class="label">A qué distancia</span>
       <div class="chips" id="lg-mode">${Object.entries(MODES).map(([k, m]) => `<button data-mode="${k}" aria-pressed="${k === mode}">${m.label}</button>`).join("")}</div>
@@ -261,7 +264,7 @@ async function drawMap(shown) {
   else map.fitBounds(L.latLng(here.lat, here.lon).toBounds(radius() * 2.1));
   // Leaflet stops clicks inside popups from reaching the page, so wire the button when a popup opens
   map.on("popupopen", ev => ev.popup.getElement()?.querySelector("[data-open]")?.addEventListener("click", b => {
-    detailId = b.currentTarget.dataset.open; hourPick = null; render(); scrollTo({ top: 0 });
+    detailId = b.currentTarget.dataset.open; render(); scrollTo({ top: 0 });
   }));
   const searchHere = $(".lg-here", root);
   map.on("moveend", () => {
@@ -272,11 +275,10 @@ async function drawMap(shown) {
 }
 const url = u => /^https?:/.test(u) ? u : "https://" + u;
 const social = (v, base) => v ? (/^https?:/.test(v) ? v : base + v.replace(/^@/, "")) : null;
-async function renderDetail(body) {
+function renderDetail(body) {
   const p = places.find(x => x.id === detailId) || list()[detailId]?.lugar;
   if (!p) { detailId = null; return render(); }
   const mine = list()[detailId] || {}, o = isOpen(p.horario);
-  const hour = hourPick ?? new Date().getHours();
   const dist = here ? distance(here.lat, here.lon, p.lat, p.lon) : null;
   const maps = `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lon}`;
   const reviews = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.nombre + " " + (p.dir || ""))}`;
@@ -304,21 +306,12 @@ async function renderDetail(body) {
         ${g.actividad ? `<p style="margin:0" class="small">${esc(g.actividad)}</p>` : ""}
         ${g.tamano ? `<p style="margin:0" class="small">Tamaño: ${esc(g.tamano)}</p>` : ""}
         ${g.razon && norm(g.razon) !== norm(p.nombre) ? `<p style="margin:0" class="small">Razón social: ${esc(g.razon)}</p>` : ""}</div>` : ""}
-      <div><div class="label" style="margin-bottom:6px">Seguridad a la hora que vas</div>
-        <div class="chips" id="lg-hour">${[["Ahora", new Date().getHours()], ["Desayuno", 9], ["Comida", 14], ["Cena", 21], ["Noche", 23]].map(([t, h]) => `<button data-hour="${h}" aria-pressed="${h === hour}">${t}</button>`).join("")}</div>
-        <div id="lg-risk" class="small muted" style="margin-top:8px">Calculando…</div></div>
       <div class="block" style="border:0"><div class="label">En mi lista</div>
         <div class="chips"><button data-act="quiero" aria-pressed="${mine.estado === "quiero"}">Quiero ir</button><button data-act="fui" aria-pressed="${mine.estado === "fui"}">Ya fui</button>${mine.estado ? `<button data-act="quitar">Quitar</button>` : ""}</div>
         ${mine.estado === "fui" ? `<div class="stars" role="group" aria-label="Tu calificación">${[1, 2, 3, 4, 5].map(n => `<button data-star="${n}" aria-label="${n} estrellas">${n <= (mine.rating || 0) ? "★" : "☆"}</button>`).join("")}</div>
           <textarea class="field" id="lg-note" rows="3" placeholder="Qué pediste, si regresarías…">${esc(mine.nota || "")}</textarea>` : ""}
       </div>
     </article>`;
-  try {
-    const r = await deps.riskNear(p.lat, p.lon, hour);
-    const el = $("#lg-risk", root); if (!el) return;
-    el.innerHTML = !r.inCdmx ? "Solo hay datos de seguridad para la CDMX."
-      : `Zona de nivel <b style="color:${r.color}">${esc(r.level)}</b>. A 300 m hubo <b>${r.total}</b> delitos de alto impacto en el último año; <b>${r.inWindow}</b> fueron entre las ${esc(r.window)}.`;
-  } catch { const el = $("#lg-risk", root); if (el) el.textContent = "No se pudieron cargar los datos de seguridad."; }
 }
 function renderList(body) {
   const L = Object.entries(list()).map(([id, v]) => ({ id, ...v }));
@@ -334,16 +327,16 @@ function onClick(e) {
   const act = t.closest("[data-act]")?.dataset.act;
   if (act === "locate") return locate();
   if (act === "ajustes") return deps.openSettings();
-  if (act === "back") { detailId = null; hourPick = null; return render(); }
-  const sv = t.closest("[data-saved]"); if (sv) { const p = deps.savedPlaces()[+sv.dataset.saved]; if (p) load(p.lat, p.lon, p.nombre); return; }
+  if (act === "back") { detailId = null; return render(); }
+  const un = t.closest("[data-unsave]"); if (un) { const pl = savedPlaces(); pl.splice(+un.dataset.unsave, 1); store.set(PLACES_KEY, pl); return render(); }
+  const sv = t.closest("[data-saved]"); if (sv) { const p = savedPlaces()[+sv.dataset.saved]; if (p) load(p.lat, p.lon, p.nombre); return; }
   const k = t.closest("[data-kind]"); if (k) { kind = k.dataset.kind; return render(); }
   const md = t.closest("[data-mode]");
   if (md && md.dataset.mode !== mode) { mode = md.dataset.mode; minutes = Math.min(Math.max(minutes, MODES[mode].min), MODES[mode].max); return applyRadius(); }
   const ds = t.closest("[data-disp]"); if (ds) { display = ds.dataset.disp; mapView = null; return render(); }
   if (act === "here" && map) { const c = map.getCenter(); mapView = null; return load(c.lat, c.lng, "esta zona del mapa"); }
-  const op = t.closest("[data-open]"); if (op) { detailId = op.dataset.open; hourPick = null; render(); return scrollTo({ top: 0 }); }
-  const it = t.closest(".lgitem"); if (it) { detailId = it.dataset.id; hourPick = null; render(); return scrollTo({ top: 0 }); }
-  const h = t.closest("[data-hour]"); if (h) { hourPick = +h.dataset.hour; return render(); }
+  const op = t.closest("[data-open]"); if (op) { detailId = op.dataset.open; render(); return scrollTo({ top: 0 }); }
+  const it = t.closest(".lgitem"); if (it) { detailId = it.dataset.id; render(); return scrollTo({ top: 0 }); }
   const p = places.find(x => x.id === detailId) || list()[detailId]?.lugar;
   if (!p) return;
   const L = list(), id = detailId, cur = L[id] || {};
@@ -353,6 +346,12 @@ function onClick(e) {
   const st = t.closest("[data-star]"); if (st) { L[id] = { ...cur, rating: +st.dataset.star }; saveList(L); return render(); }
 }
 function onSubmit(e) {
+  const sf = e.target.closest("[data-form=save]");
+  if (sf) {
+    e.preventDefault(); const n = sf.n.value.trim(); if (!n || !here) return;
+    store.set(PLACES_KEY, [...savedPlaces().filter(p => p.nombre !== n), { nombre: n, lat: here.lat, lon: here.lon }].slice(-8));
+    here.label = n; return render();
+  }
   const f = e.target.closest("[data-form=geo]"); if (!f) return;
   e.preventDefault(); const q = f.q.value.trim(); if (q.length >= 3) geocode(q);
 }

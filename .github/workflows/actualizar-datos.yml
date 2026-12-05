@@ -1,6 +1,6 @@
 name: Actualizar datos
 
-# Every month: refresh crime data, COFEPRIS alerts and the product base, then publish if anything changed.
+# Every month: refresh COFEPRIS alerts and the product base, then publish if anything changed.
 on:
   schedule:
     - cron: "17 13 20 * *" # day 20 of each month, 13:17 UTC (7:17 in Mexico City)
@@ -29,10 +29,6 @@ jobs:
         run: sudo apt-get update -q && sudo apt-get install -y -q poppler-utils
 
       # Each source is independent: if one fails, the others still update.
-      - name: Seguridad (Fiscalía CDMX)
-        continue-on-error: true
-        run: python3 tools/build_seguridad.py
-
       - name: Alertas COFEPRIS
         continue-on-error: true
         run: python3 tools/cofepris_update.py
