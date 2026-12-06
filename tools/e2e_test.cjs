@@ -144,6 +144,10 @@ const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) process
   const hs = await p.evaluate(async () => { const s = await window.__octagono.sup(); const a = s.setSalud(0).salud, b = s.setSalud(100).salud; s.setSalud(30); return [a, b]; });
   ok(hs[1] >= hs[0], `more weight on health never lowers basket health (${hs[0]} -> ${hs[1]})`);
   ok((await p.$$(".pline .src")).length === (await p.$$(".pline")).length, "every price says where it comes from");
+  await p.evaluate(() => { window.__shared = null; navigator.share = d => { window.__shared = d; return Promise.resolve(); }; });
+  await p.click('[data-act="compartir"] >> nth=0');
+  const shared = await p.evaluate(() => window.__shared?.text || "");
+  ok(/📍 1\. /.test(shared) && /☐ \d+ × /.test(shared) && /google\.com\/maps/.test(shared), "result shared as a checklist per store");
   await p.screenshot({ path: path.join(out, "9-super-resultado.png"), fullPage: true });
   await p.unroute(/overpass/);
   // ticket: the receipt photo is read by the API (answered here with a fixture) and graded

@@ -485,6 +485,7 @@ function planHTML() {
         <span class="small muted">vs. precio promedio en la CDMX</span></div>
       <div class="hero-ring">${ring(plan.salud, false, true)}<span class="small muted">Salud de tu canasta${plan.estimados ? ` (${plan.estimados} ≈)` : ""}</span></div>
     </div>
+    <button class="btn line big" data-act="compartir"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg>Compartir lista</button>
     <div class="card tight">
       <div class="seg" role="group">${[1, 2, 3].map(k => `<button data-k="${k}" aria-pressed="${k === prefs.k}">${k} ${k === 1 ? "tienda" : "tiendas"}</button>`).join("")}</div>
       ${saludSlider("sp-salud2")}
@@ -497,7 +498,7 @@ function planHTML() {
           <div class="pl-p"><b>${money(l.pagas)}</b><span class="${d >= 0 ? "ok" : "bad"}">${d >= 0 ? "−" : "+"}${money(Math.abs(d))}</span></div>${ring(l.b.p.h, l.b.p.hEst)}</div>`; }).join("")}
       </section>`; }).join("")}
     ${plan.missing.length || plan.unmatched.length ? `<div class="msg"><b>Sin precio en estas tiendas:</b> ${esc([...plan.missing.map(r => r.ref.producto), ...plan.unmatched.map(it => it.texto)].join(", "))}. Cómpralos donde prefieras o agrega otra tienda.</div>` : ""}
-    <button class="btn y big" data-step="ticket">🧾 Ya compré: calificar mi ticket</button>
+    <div class="row"><button class="btn line" data-act="compartir"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg>Compartir</button><button class="btn y" data-step="ticket" style="flex:1">🧾 Ya compré: calificar ticket</button></div>
     <details class="card tight"><summary>Cómo se calcula</summary><ul class="small muted">
       <li>Precios de ${esc(D.meta.fuente)}, del ${fdate(D.meta.desde)} al ${fdate(D.meta.hasta)}. PROFECO los publica con unas semanas de retraso.</li>
       <li>“Medido aquí”: el precio más reciente que PROFECO tomó en esa sucursal. “Típico de la cadena”: la mediana de las sucursales que sí midió.</li>
@@ -532,6 +533,34 @@ const bar = (label, v, sub) => `<div class="bar"><div class="row" style="justify
   <div class="track"><i style="width:${v ?? 0}%;background:${v != null ? hColor(v) : "var(--line)"}"></i></div><span class="small muted">${esc(sub)}</span></div>`;
 
 /* =========================================================
+   Share the result: a checklist per store, ready for WhatsApp, Messages or Notes
+   ========================================================= */
+function planText() {
+  const pct = plan.prom ? Math.round(100 * plan.ahorro / plan.prom) : 0, out = [];
+  out.push("🛒 Mi súper (Octágono)");
+  out.push(`Total estimado ${money(plan.total)}${plan.ahorro > 0 ? ` · ahorro ${money(plan.ahorro)} (${pct}%) vs. promedio CDMX` : ""}`);
+  plan.visits.forEach((v, n) => {
+    const sub = v.lines.reduce((a, l) => a + l.pagas, 0);
+    out.push("", `📍 ${n + 1}. ${v.s.nombre} · ${money(sub)}`, `https://www.google.com/maps/dir/?api=1&destination=${v.s.lat},${v.s.lon}`);
+    for (const l of v.lines) out.push(`☐ ${l.it.cantidad || 1} × ${l.b.p.producto} · ${l.b.p.marca === "S/M" ? "sin marca" : l.b.p.marca} · ${l.b.p.pres} · ${money(l.pagas)}`);
+  });
+  const miss = [...plan.missing.map(r => r.ref.producto), ...plan.unmatched.map(it => it.texto)];
+  if (miss.length) out.push("", "Sin precio en estas tiendas:", ...miss.map(m => `☐ ${m}`));
+  out.push("", `Precios PROFECO del ${fdate(D.meta.desde)} al ${fdate(D.meta.hasta)}.`);
+  return out.join("\n");
+}
+async function sharePlan(btn) {
+  if (!plan) return;
+  const text = planText();
+  try {
+    if (navigator.share) { await navigator.share({ title: "Mi súper", text }); return; }
+  } catch (e) { if (e?.name === "AbortError") return; }
+  try { await navigator.clipboard.writeText(text); flash(btn, "✓ Copiada"); }
+  catch { note = `<div class="card tight"><span class="label">Copia tu lista</span><textarea class="field" rows="10" readonly>${esc(text)}</textarea></div>`; render(); }
+}
+function flash(btn, msg) { if (!btn) return; const old = btn.innerHTML; btn.textContent = msg; setTimeout(() => { btn.innerHTML = old; }, 1800); }
+
+/* =========================================================
    Events
    ========================================================= */
 function recompute() { plan = optimize(); saveState(); render(); }
@@ -543,6 +572,7 @@ function onClick(e) {
   if (act === "foto") { note = ""; return deps.pickPhoto().then(f => f && readList("", f)); }
   if (act === "ticket") return deps.pickPhoto().then(f => f && gradeTicket(f));
   if (act === "ajustes") return deps.openSettings();
+  if (act === "compartir") return sharePlan(t.closest("[data-act]"));
   if (act === "vaciar") { if (!confirm("¿Vaciar tu lista?")) return; items = []; plan = null; saveState(); return render(); }
   if (act === "a-tiendas") return go("tiendas");
   if (act === "locate") { note = ""; return locate(); }
@@ -587,4 +617,4 @@ document.addEventListener("keydown", e => { if (e.key === "Escape" && editing !=
 
 // test hooks
 export const _sp = { ready: () => !!D, findStores: (lat, lon, l) => findStores(lat, lon, l), addLines: l => addLines(l), items: () => items, plan: () => plan,
-  optimize: () => (plan = optimize()), setSalud: v => { prefs.salud = v; plan = optimize(); render(); return plan; }, product: i => D.P[i] };
+  optimize: () => (plan = optimize()), planText: () => plan && planText(), setSalud: v => { prefs.salud = v; plan = optimize(); render(); return plan; }, product: i => D.P[i] };
