@@ -69,7 +69,9 @@ function ring(h, est, big) {
 
 let root = null, deps = null, D = null, ST = null, dataP = null;
 let step = "lista", items = [], editing = null, here = null, cands = [], selected = new Set(), plan = null, busy = "", note = "";
-let ticket = store.get("octagono.super.ticket", null);
+let ticket = store.get("octagono.super.ticket", null), shareOpen = false, shared = store.get("octagono.super.abierta", null); // last checklist opened
+const PLACES_KEY = "octagono.lugares"; // saved places (Casa, Trabajo…)
+const savedPlaces = () => store.get(PLACES_KEY, []).filter(p => p && p.lat != null && p.lon != null);
 let prefs = Object.assign({ k: 2, mode: "auto", minutes: 10, salud: 30 }, store.get("octagono.super.prefs", {}));
 const saveState = () => { store.set("octagono.super.lista", items); store.set("octagono.super.prefs", prefs); };
 
@@ -395,7 +397,7 @@ function render() {
   const body = $("#sp-body", root);
   if (!D) { body.innerHTML = note || `<div class="msg loading">Cargando precios de PROFECO…</div>`; return; }
   $("#sp-sub", root).textContent = `Precios PROFECO · CDMX · ${fdate(D.meta.desde)} al ${fdate(D.meta.hasta)}`;
-  body.innerHTML = (busy ? `<div class="msg loading">${esc(busy)}</div>` : "") + note + (step === "lista" ? listHTML() : step === "tiendas" ? storesHTML() : step === "plan" ? planHTML() : ticketHTML());
+  body.innerHTML = (busy ? `<div class="msg loading">${esc(busy)}</div>` : "") + note + (step === "lista" ? listHTML() : step === "tiendas" ? storesHTML() : step === "plan" ? planHTML() : step === "check" ? checkHTML() : ticketHTML());
   renderSheet();
 }
 function listHTML() {
@@ -413,8 +415,10 @@ function listHTML() {
       ${ok.length ? `<div class="group">${rev.length ? `<span class="label">Listos</span>` : ""}${ok.map(([it, i]) => itemCard(it, i)).join("")}</div>` : ""}
       <div class="cta-bar"><button class="btn y big" data-act="a-tiendas">Elegir tiendas <span aria-hidden="true">→</span></button></div>`
     : `<div class="empty"><span>🛒</span><p>Tu lista está vacía. Escríbela arriba o súbela en foto.</p></div>`}
-    ${ticketLink()}`;
+    ${openListCard()}${ticketLink()}`;
 }
+const openListCard = () => { if (!shared) return ""; const o = shared.data, total = o.s.reduce((a, s) => a + s[4].length, 0) + o.m.length, n = checks().length;
+  return `<button class="card link-card" data-act="reabrir"><span class="ptile t-fresh">✅</span><span class="t"><b>${shared.mine ? "Tu lista de compras" : "Lista compartida"} · ${n}/${total}</b><span>${esc(fdate(o.d))} · ${esc(o.s.map(s => s[0]).join(", "))}</span></span><span aria-hidden="true">›</span></button>`; };
 const ticketLink = () => step !== "ticket" ? `<button class="card link-card" data-step="ticket"><span class="ptile t-pantry">🧾</span><span class="t"><b>¿Ya compraste?</b><span>Sube tu ticket y califica tu compra</span></span><span aria-hidden="true">›</span></button>` : "";
 function itemCard(it, i) {
   const p = it.pid != null ? D.P[it.pid] : null, opts = p ? optionsFor(it) : [];
@@ -427,6 +431,7 @@ function itemCard(it, i) {
 }
 function renderSheet() {
   const host = $("#sp-sheet", root);
+  if (shareOpen && plan) { document.documentElement.classList.add("sheet-open"); host.innerHTML = shareSheetHTML(); return; }
   if (editing == null || !items[editing]) { host.innerHTML = ""; document.documentElement.classList.remove("sheet-open"); return; }
   const it = items[editing], p = it.pid != null ? D.P[it.pid] : null, brands = p ? equivalents(p) : [];
   const q = it._q ?? (it.producto || it.texto);
@@ -446,7 +451,7 @@ function renderSheet() {
 const resultsHTML = q => search(q, null, 20).map(r => `<button class="opt" data-pick="${r.i}">${tile(r)}<span class="t"><b>${esc(r.producto)}</b><span>${esc(r.pres)} · ${esc(r.marca === "S/M" ? "Sin marca" : r.marca)}</span></span><span class="pr">${money(r.avg)}</span></button>`).join("")
   || `<p class="small muted">Sin resultados. Prueba con otra palabra.</p>`;
 function storesHTML() {
-  const saved = deps.savedPlaces(), M = MODES[prefs.mode];
+  const saved = savedPlaces(), M = MODES[prefs.mode];
   return `<div class="card">
       <span class="label">Desde dónde</span>
       <button class="btn y" data-act="locate"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="7"/></svg>Usar mi ubicación</button>
@@ -463,6 +468,7 @@ function storesHTML() {
       <span class="label">Qué te importa más</span>
       ${saludSlider("sp-salud")}
     </div>
+    ${here && !saved.some(p => Math.abs(p.lat - here.lat) < 1e-4 && Math.abs(p.lon - here.lon) < 1e-4) ? `<form class="row" data-form="save" autocomplete="off"><input class="field" name="q" placeholder="Guardar este punto como… (Casa, Trabajo)" aria-label="Nombre del lugar"><button class="btn line">Guardar</button></form>` : ""}
     ${here ? `<div class="group"><span class="label">${cands.length} súpers a ${prefs.minutes} min ${M.verb} de ${esc(here.label)} · ${selected.size} elegidos</span>
       ${cands.map(s => `<label class="stitem">${badge(s)}<span class="t"><b>${esc(s.nombre)}</b><span>${mins(s.dist)} min · ${fmtDist(s.dist)} · ${esc(s.cadena)}</span>
         <span class="${s.medida ? "ok" : "muted"}">${s.medida ? "● Precios medidos aquí" : "○ Precio típico de la cadena"}</span></span>
@@ -485,7 +491,7 @@ function planHTML() {
         <span class="small muted">vs. precio promedio en la CDMX</span></div>
       <div class="hero-ring">${ring(plan.salud, false, true)}<span class="small muted">Salud de tu canasta${plan.estimados ? ` (${plan.estimados} ≈)` : ""}</span></div>
     </div>
-    <button class="btn line big" data-act="compartir"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg>Compartir lista</button>
+    <div class="row"><button class="btn y" data-act="ir" style="flex:1">🛒 Ir de compras</button><button class="btn line" data-act="compartir"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg>Compartir</button></div>
     <div class="card tight">
       <div class="seg" role="group">${[1, 2, 3].map(k => `<button data-k="${k}" aria-pressed="${k === prefs.k}">${k} ${k === 1 ? "tienda" : "tiendas"}</button>`).join("")}</div>
       ${saludSlider("sp-salud2")}
@@ -533,8 +539,75 @@ const bar = (label, v, sub) => `<div class="bar"><div class="row" style="justify
   <div class="track"><i style="width:${v ?? 0}%;background:${v != null ? hColor(v) : "var(--line)"}"></i></div><span class="small muted">${esc(sub)}</span></div>`;
 
 /* =========================================================
-   Share the result: a checklist per store, ready for WhatsApp, Messages or Notes
+   Share the result
+   - Link: the whole plan packed (compressed) into the link itself; whoever opens it gets a checklist per store
+     to tick off while shopping, and can copy it into their own list. Nothing is uploaded anywhere.
+   - Text: a plain checklist for WhatsApp, Messages or Notes.
    ========================================================= */
+function planData() {
+  return { v: 1, d: new Date().toISOString().slice(0, 10), t: Math.round(plan.total * 100) / 100, a: Math.round(plan.ahorro * 100) / 100,
+    s: plan.visits.map(v => [v.s.nombre, v.s.cadena, +(+v.s.lat).toFixed(5), +(+v.s.lon).toFixed(5),
+      v.lines.map(l => [l.it.cantidad || 1, l.b.p.producto, l.b.p.marca === "S/M" ? "" : l.b.p.marca, l.b.p.pres, Math.round(l.pagas * 100) / 100, iconOf(l.b.p)])]),
+    m: [...plan.missing.map(r => r.ref.producto), ...plan.unmatched.map(it => it.texto)] };
+}
+const b64u = bytes => { let s = ""; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
+const unb64u = str => Uint8Array.from(atob(str.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
+async function packList(obj) {
+  const bytes = new TextEncoder().encode(JSON.stringify(obj));
+  if (typeof CompressionStream === "function") {
+    const z = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer());
+    return "z" + b64u(z);
+  }
+  return "j" + b64u(bytes);
+}
+async function unpackList(str) {
+  const bytes = unb64u(str.slice(1));
+  const raw = str[0] === "z" ? new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer()) : bytes;
+  const o = JSON.parse(new TextDecoder().decode(raw));
+  if (!o || !Array.isArray(o.s)) throw new Error("bad list");
+  return o;
+}
+const hashStr = s => { let h = 5381; for (let i = 0; i < s.length; i++) h = (h * 33 + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36); };
+async function listLink() { return location.origin + location.pathname + "#lista=" + await packList(planData()); }
+/** Opens a shared list (from a link) as a checklist. */
+export async function openShared(packed) {
+  try { const data = await unpackList(packed); shared = { id: hashStr(packed), data, mine: false }; store.set("octagono.super.abierta", shared); step = "check"; note = ""; }
+  catch { note = `<div class="msg err">Esa liga de lista está incompleta o dañada. Pide que te la vuelvan a mandar.</div>`; }
+  render(); scrollTo({ top: 0 });
+}
+function goShopping() { const data = planData(); shared = { id: "mine-" + hashStr(JSON.stringify(data.s)), data, mine: true }; store.set("octagono.super.abierta", shared); go("check"); }
+const checks = () => store.get("octagono.super.check." + shared.id, []);
+function checkHTML() {
+  if (!shared) return `<div class="empty"><span>🛒</span><p>Sin lista abierta.</p></div>`;
+  const o = shared.data, done = new Set(checks());
+  const total = o.s.reduce((a, s) => a + s[4].length, 0) + o.m.length, n = done.size;
+  const row = (key, icon, title, sub, price) => `<button class="ckrow${done.has(key) ? " done" : ""}" data-ck="${key}" aria-pressed="${done.has(key)}">
+    <span class="ckbox" aria-hidden="true">${done.has(key) ? "✓" : ""}</span><span class="ptile">${icon}</span>
+    <span class="t"><b>${esc(title)}</b>${sub ? `<span>${esc(sub)}</span>` : ""}</span>${price != null ? `<span class="pr">${money(price)}</span>` : ""}</button>`;
+  return `<div class="card hero">
+      <div class="hero-main"><span class="label">${shared.mine ? "Tu lista" : "Lista compartida"} · ${esc(fdate(o.d))}</span><b class="big">${n}<small>/${total}</small></b>
+        <span class="small muted">Total estimado ${money(o.t)}${o.a > 0 ? ` · ahorro ${money(o.a)}` : ""}</span></div>
+      <div class="hero-ring">${ring(total ? Math.round(100 * n / total) : 0, false, true).replace(/<b>\d+<\/b>/, `<b>${total ? Math.round(100 * n / total) : 0}%</b>`).replace(/--c:[^;"]+/, "--c:var(--good)")}</div>
+    </div>
+    <div class="track"><i style="width:${total ? 100 * n / total : 0}%;background:var(--good)"></i></div>
+    ${o.s.map((s, si) => `<section class="visit"><div class="vh">${badge({ cadena: s[1] })}<div class="t"><span class="label">Parada ${si + 1}</span><b>${esc(s[0])}</b>
+        <span><a href="https://www.google.com/maps/dir/?api=1&destination=${s[2]},${s[3]}" target="_blank" rel="noopener">Cómo llegar</a></span></div>
+        <div class="vt"><b>${money(s[4].reduce((a, l) => a + l[4], 0))}</b><span class="muted">${s[4].filter((l, li) => done.has(si + "-" + li)).length}/${s[4].length}</span></div></div>
+      ${s[4].map((l, li) => row(si + "-" + li, l[5] || "🛒", `${l[0]} × ${l[1]}`, [l[2], l[3]].filter(Boolean).join(" · "), l[4])).join("")}</section>`).join("")}
+    ${o.m.length ? `<section class="visit"><div class="vh"><span class="cbadge" style="--c:#777">?</span><div class="t"><span class="label">Donde prefieras</span><b>Sin precio en esas tiendas</b></div><span></span></div>
+      ${o.m.map((m, mi) => row("m-" + mi, "🛒", m, "", null)).join("")}</section>` : ""}
+    <div class="row">${shared.mine ? `<button class="btn line" data-step="plan" style="flex:1">← Volver al plan</button>` : `<button class="btn y" data-act="importar" style="flex:1">Copiar a mi lista</button>`}
+      ${n ? `<button class="btn line" data-act="desmarcar">Desmarcar todo</button>` : ""}</div>`;
+}
+function shareSheetHTML() {
+  return `<div class="sheet-bg" data-act="cerrar-share"></div><div class="sheet" role="dialog" aria-modal="true" aria-label="Compartir lista">
+    <div class="grab" aria-hidden="true"></div>
+    <b style="font-size:18px">Compartir tu lista</b>
+    <button class="share-opt" data-act="share-link"><span class="ptile t-pantry">🔗</span><span class="t"><b>Liga con casillas</b><span>Quien la abre ve tu lista por tienda y la va palomeando en el súper. No necesita instalar nada.</span></span><span class="pill-save ok">Recomendado</span></button>
+    <button class="share-opt" data-act="share-text"><span class="ptile t-dairy">💬</span><span class="t"><b>Texto</b><span>Para pegar en WhatsApp o en Notas del iPhone.</span></span></button>
+    <button class="btn line" data-act="cerrar-share">Cancelar</button>
+  </div>`;
+}
 function planText() {
   const pct = plan.prom ? Math.round(100 * plan.ahorro / plan.prom) : 0, out = [];
   out.push("🛒 Mi súper (Octágono)");
@@ -549,14 +622,14 @@ function planText() {
   out.push("", `Precios PROFECO del ${fdate(D.meta.desde)} al ${fdate(D.meta.hasta)}.`);
   return out.join("\n");
 }
-async function sharePlan(btn) {
+async function shareOut(kind, btn) {
   if (!plan) return;
-  const text = planText();
-  try {
-    if (navigator.share) { await navigator.share({ title: "Mi súper", text }); return; }
-  } catch (e) { if (e?.name === "AbortError") return; }
-  try { await navigator.clipboard.writeText(text); flash(btn, "✓ Copiada"); }
-  catch { note = `<div class="card tight"><span class="label">Copia tu lista</span><textarea class="field" rows="10" readonly>${esc(text)}</textarea></div>`; render(); }
+  const text = kind === "link" ? null : planText(), url = kind === "link" ? await listLink() : null;
+  const payload = url ? { title: "Mi lista del súper", text: "🛒 Mi lista del súper (toca para abrirla con casillas)", url } : { title: "Mi súper", text };
+  try { if (navigator.share) { await navigator.share(payload); shareOpen = false; return render(); } }
+  catch (e) { if (e?.name === "AbortError") return; }
+  try { await navigator.clipboard.writeText(url || text); flash(btn, url ? "✓ Liga copiada" : "✓ Texto copiado"); }
+  catch { shareOpen = false; note = `<div class="card tight"><span class="label">Copia tu lista</span><textarea class="field" rows="6" readonly>${esc(url || text)}</textarea></div>`; render(); }
 }
 function flash(btn, msg) { if (!btn) return; const old = btn.innerHTML; btn.textContent = msg; setTimeout(() => { btn.innerHTML = old; }, 1800); }
 
@@ -564,7 +637,7 @@ function flash(btn, msg) { if (!btn) return; const old = btn.innerHTML; btn.text
    Events
    ========================================================= */
 function recompute() { plan = optimize(); saveState(); render(); }
-const go = s => { step = s; note = ""; editing = null; render(); scrollTo({ top: 0 }); };
+const go = s => { step = s; note = ""; editing = null; shareOpen = false; render(); scrollTo({ top: 0 }); };
 function onClick(e) {
   const t = e.target, act = t.closest("[data-act]")?.dataset.act;
   const st = t.closest("[data-step]"); if (st && !st.disabled) return go(st.dataset.step);
@@ -572,7 +645,17 @@ function onClick(e) {
   if (act === "foto") { note = ""; return deps.pickPhoto().then(f => f && readList("", f)); }
   if (act === "ticket") return deps.pickPhoto().then(f => f && gradeTicket(f));
   if (act === "ajustes") return deps.openSettings();
-  if (act === "compartir") return sharePlan(t.closest("[data-act]"));
+  if (act === "compartir") { shareOpen = true; return renderSheet(); }
+  if (act === "cerrar-share") { shareOpen = false; return render(); }
+  if (act === "share-link" || act === "share-text") return shareOut(act === "share-link" ? "link" : "text", t.closest("[data-act]"));
+  if (act === "ir") return goShopping();
+  if (act === "reabrir") return go("check");
+  const ck = t.closest("[data-ck]"); if (ck && shared) { const k = "octagono.super.check." + shared.id, c = new Set(checks()); c.has(ck.dataset.ck) ? c.delete(ck.dataset.ck) : c.add(ck.dataset.ck); store.set(k, [...c]); return render(); }
+  if (act === "desmarcar" && shared) { store.set("octagono.super.check." + shared.id, []); return render(); }
+  if (act === "importar" && shared) {
+    const lines = [...shared.data.s.flatMap(s => s[4].map(l => ({ texto: [l[1], l[2]].filter(Boolean).join(" "), producto: l[1] + " " + l[3], marca: l[2] || null, cantidad: l[0] }))), ...shared.data.m.map(m => ({ texto: m, producto: m }))];
+    addLines(lines); return go("lista");
+  }
   if (act === "vaciar") { if (!confirm("¿Vaciar tu lista?")) return; items = []; plan = null; saveState(); return render(); }
   if (act === "a-tiendas") return go("tiendas");
   if (act === "locate") { note = ""; return locate(); }
@@ -583,7 +666,7 @@ function onClick(e) {
   if (act === "quitar") { items.splice(editing, 1); editing = null; plan = null; saveState(); return render(); }
   const br = t.closest("[data-brand]"); if (br) { const it = items[editing]; if (br.dataset.brand === "any") it.generico = true; else { it.generico = false; it.pid = +br.dataset.brand; } it.revisar = false; saveState(); return renderSheet(); }
   const pk = t.closest("[data-pick]"); if (pk) { const it = items[editing]; it.pid = +pk.dataset.pick; it.generico = true; it.revisar = false; delete it._q; saveState(); renderSheet(); $(".sheet", root)?.scrollTo({ top: 0, behavior: "smooth" }); return; }
-  const sv = t.closest("[data-saved]"); if (sv) { const p = deps.savedPlaces()[+sv.dataset.saved]; if (p) { note = ""; findStores(p.lat, p.lon, p.nombre); } return; }
+  const sv = t.closest("[data-saved]"); if (sv) { const p = savedPlaces()[+sv.dataset.saved]; if (p) { note = ""; findStores(p.lat, p.lon, p.nombre); } return; }
   const md = t.closest("[data-mode]"); if (md) { prefs.mode = md.dataset.mode; const M = MODES[prefs.mode]; prefs.minutes = clamp(prefs.minutes, M.min, M.max); saveState(); return here ? findStores(here.lat, here.lon, here.label) : render(); }
   const kb = t.closest("[data-k]"); if (kb) { prefs.k = +kb.dataset.k; saveState(); return plan ? recompute() : render(); }
   const add = t.closest("[data-addstore]"); if (add) { const i = +add.dataset.addstore, tt = D.tiendas[i];
@@ -607,14 +690,15 @@ function onSubmit(e) {
   const f = e.target.closest("[data-form]"); if (!f) return; e.preventDefault();
   const q = f.q.value.trim();
   if (f.dataset.form === "geo" && q.length >= 3) { note = ""; return geocode(q); }
+  if (f.dataset.form === "save" && q && here) { store.set(PLACES_KEY, [...savedPlaces().filter(p => p.nombre !== q), { nombre: q, lat: here.lat, lon: here.lon }].slice(-8)); return render(); }
   if (f.dataset.form === "manual") {
     const qn = norm(q).split(" ").filter(Boolean);
     const res = D.tiendas.map((t, i) => [t, i]).filter(([t]) => qn.every(w => norm(t[0] + " " + D.cadenas[t[1]] + " " + t[3]).includes(w))).slice(0, 10);
     $("#sp-manual", root).innerHTML = res.map(([t, i]) => `<button class="opt" data-addstore="${i}">${badge({ cadena: D.cadenas[t[1]] })}<span class="t"><b>${esc(t[0])}</b><span>${esc(D.cadenas[t[1]])} · ${esc(t[3])}</span></span><span class="pr">Agregar</span></button>`).join("") || `<p class="small muted">No encontré tiendas medidas con ese nombre.</p>`;
   }
 }
-document.addEventListener("keydown", e => { if (e.key === "Escape" && editing != null) { editing = null; render(); } });
+document.addEventListener("keydown", e => { if (e.key === "Escape" && (editing != null || shareOpen)) { editing = null; shareOpen = false; render(); } });
 
 // test hooks
 export const _sp = { ready: () => !!D, findStores: (lat, lon, l) => findStores(lat, lon, l), addLines: l => addLines(l), items: () => items, plan: () => plan,
-  optimize: () => (plan = optimize()), planText: () => plan && planText(), setSalud: v => { prefs.salud = v; plan = optimize(); render(); return plan; }, product: i => D.P[i] };
+  optimize: () => (plan = optimize()), planText: () => plan && planText(), listLink: () => listLink(), goShopping: () => goShopping(), setSalud: v => { prefs.salud = v; plan = optimize(); render(); return plan; }, product: i => D.P[i] };

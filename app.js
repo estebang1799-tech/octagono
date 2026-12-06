@@ -1,7 +1,7 @@
 import { num, norm, normCode, compute, fromOFF, unpack, refreshOffFlags, OFF_FIELDS } from "./logic.js";
 import { KINDS, splitIngredients, explainLocal } from "./ingredients.js";
 
-const VERSION = "2.2.1";
+const VERSION = "2.3.0";
 const SDK_URL = "https://cdn.jsdelivr.net/npm/@anthropic-ai/sdk@1.4.0/+esm";
 // Haiku 5.5: the user chose the fastest, cheapest model for reading labels (~USD 0.001 per label).
 const MODEL = "claude-haiku-5-5";
@@ -749,17 +749,6 @@ $("#key-save").onclick = () => {
   if (!v.startsWith("sk-ant-")) { $("#key-state").textContent = "Esa clave no parece de Anthropic; debe empezar con sk-ant-."; return; }
   store.set("octagono.apikey", v); renderKeyState();
 };
-function renderDenueState() {
-  const t = denueToken();
-  $("#denue-state").textContent = t ? `Token guardado (termina en …${t.slice(-4)}).` : "Sin token: Lugares usa solo OpenStreetMap.";
-  $("#denue-in").value = "";
-}
-$("#denue-save").onclick = () => {
-  const v = $("#denue-in").value.trim();
-  if (!v) { store.set("octagono.denue", null); return renderDenueState(); }
-  if (!/^[0-9a-f-]{20,}$/i.test(v)) { $("#denue-state").textContent = "Ese token no tiene el formato del INEGI (letras, números y guiones)."; return; }
-  store.set("octagono.denue", v); renderDenueState();
-};
 $("#key-test").onclick = async () => {
   const st = $("#key-test-state"), key = apiKey();
   if (!key) { st.textContent = "Primero guarda tu clave."; return; }
@@ -802,28 +791,20 @@ $("#install").onclick = async () => { if (!installEvt) return; installEvt.prompt
 /* =========================================================
    Tabs & boot
    ========================================================= */
-const VIEWS = ["scan", "cmp", "super", "lug", "mas", "alert", "hist", "set"];
+const VIEWS = ["scan", "cmp", "super", "mas", "alert", "hist", "set"];
 const TAB_OF = { cmp: "mas", alert: "mas", hist: "mas", set: "mas" }; // views reached from the "Más" menu keep that tab lit
 function showTab(t) {
   for (const k of VIEWS) $("#view-" + k).hidden = k !== t;
-  for (const k of ["scan", "super", "lug", "mas"]) $("#tab-" + k).setAttribute("aria-selected", k === (TAB_OF[t] || t));
-  if (t === "hist") renderHistory(); if (t === "cmp") renderCmp(); if (t === "alert") renderAlerts(); if (t === "set") { renderKeyState(); renderDenueState(); renderHistory(); }
+  for (const k of ["scan", "super", "mas"]) $("#tab-" + k).setAttribute("aria-selected", k === (TAB_OF[t] || t));
+  if (t === "hist") renderHistory(); if (t === "cmp") renderCmp(); if (t === "alert") renderAlerts(); if (t === "set") { renderKeyState(); renderHistory(); }
   if (t === "super" && !superInit) { superInit = true; superMod().then(m => m.initSuper($("#super-root"), superDeps())); }
-  if (t === "lug" && !lugInit) { lugInit = true; import("./lugares.js").then(m => { lugMod = m; m.initLugares($("#lug-root"), lugDeps()); }); }
   scrollTo({ top: 0 });
 }
-for (const k of ["scan", "super", "lug", "mas"]) $("#tab-" + k).onclick = () => showTab(k);
+for (const k of ["scan", "super", "mas"]) $("#tab-" + k).onclick = () => showTab(k);
 $("#view-mas").addEventListener("click", e => { const b = e.target.closest("[data-go]"); if (b) showTab(b.dataset.go); });
 
-/* Super and Lugares load on first use */
-let superP = null, superInit = false, lugInit = false, lugMod = null;
-const denueToken = () => store.get("octagono.denue");
-function lugDeps() {
-  return {
-    denueToken,
-    openSettings: () => showTab("set"),
-  };
-}
+/* Super loads on first use */
+let superP = null, superInit = false;
 const superMod = () => superP ??= import("./super.js");
 function superDeps() {
   return {
@@ -832,10 +813,16 @@ function superDeps() {
     parseTicket: parseReceipt,
     openSettings: () => showTab("set"),
     pickPhoto: filePick,
-    savedPlaces: () => (store.get("octagono.lugares") || []).filter(p => p && p.lat != null && p.lon != null),
   };
 }
 $("#open-settings").onclick = () => showTab("set");
+// a shared shopping list arrives as a link: …/#lista=<packed list>
+function openSharedList() {
+  const m = location.hash.match(/^#lista=([A-Za-z0-9_-]+)/); if (!m) return;
+  window.history.replaceState(null, "", location.pathname + location.search);
+  showTab("super"); superMod().then(mod => mod.openShared(m[1]));
+}
+addEventListener("hashchange", openSharedList);
 function refreshViews() { if (!$("#view-hist").hidden || !$("#view-set").hidden) renderHistory(); if (!$("#view-cmp").hidden) renderCmp(); if (!$("#view-alert").hidden) renderAlerts(); }
 $("#ver").textContent = "Versión " + VERSION + ".";
 // manual refresh, mainly for the installed iPhone app, which has no reload button
@@ -880,4 +867,5 @@ if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("sw.js").then(r => r.update()).catch(() => {});
 }
 // Test hook: lets automated checks run a lookup without a camera.
-window.__octagono = { handleCode, history: () => history, lug: () => lugMod?._lg, sup: () => superMod().then(m => m._sp) };
+openSharedList();
+window.__octagono = { handleCode, history: () => history, sup: () => superMod().then(m => m._sp) };

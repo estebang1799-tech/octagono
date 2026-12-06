@@ -49,8 +49,6 @@
 
   <section id="view-super" hidden><div id="super-root" class="sec-root"></div></section>
 
-  <section id="view-lug" hidden><div id="lug-root" class="sec-root"></div></section>
-
   <section id="view-mas" hidden>
     <h2 class="h2">Más</h2>
     <button class="menu-item" data-go="cmp"><b>Comparar</b><span>Dos productos lado a lado</span></button>
@@ -89,12 +87,6 @@
       <p class="small muted">¿No tienes clave? Créala en platform.claude.com → API Keys. La recarga mínima es de unos USD $5, que alcanzan para miles de etiquetas.</p>
     </div>
     <div class="block">
-      <label class="label" for="denue-in">Token del INEGI (directorio DENUE)</label>
-      <p class="small muted">Opcional. Con él, Lugares muestra todos los restaurantes y cafés registrados en el INEGI, con dirección y teléfono. Es gratis: <a href="https://www.inegi.org.mx/app/api/denue/tokenVerify/tokenverify.html" target="_blank" rel="noopener">abre esta página del INEGI</a>, escribe tu correo, toca “Obtener Token” y te llega por correo. Cópialo y pégalo aquí.</p>
-      <div class="row"><input class="field" id="denue-in" autocomplete="off" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"><button class="btn line" id="denue-save">Guardar</button></div>
-      <p class="small" id="denue-state"></p>
-    </div>
-    <div class="block">
       <span class="label">Tu historial</span>
       <p class="small muted" id="hist-size"></p>
       <div class="row"><button class="btn line" id="export">Exportar respaldo</button><button class="btn line" id="import">Importar respaldo</button></div>
@@ -124,7 +116,6 @@
 <nav class="tabbar" role="tablist">
   <button role="tab" id="tab-scan" aria-selected="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 7V3h4M17 3h4v4M21 17v4h-4M7 21H3v-4M7 8v8M10 8v8M13 8v8M17 8v8"/></svg>Escanear</button>
   <button role="tab" id="tab-super" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 4h3l2.4 11h10.2L21 7H7.2"/><circle cx="10" cy="19" r="1.6"/><circle cx="17" cy="19" r="1.6"/></svg>Super</button>
-  <button role="tab" id="tab-lug" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M7 3v8M5 3v4a2 2 0 0 0 4 0V3M7 11v10M17 21V3c-2 0-4 2-4 7h4"/></svg>Lugares</button>
   <button role="tab" id="tab-mas" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/></svg>Más<span class="dot" id="mas-dot" hidden></span></button>
 </nav>
 

@@ -146,8 +146,35 @@ const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) process
   ok((await p.$$(".pline .src")).length === (await p.$$(".pline")).length, "every price says where it comes from");
   await p.evaluate(() => { window.__shared = null; navigator.share = d => { window.__shared = d; return Promise.resolve(); }; });
   await p.click('[data-act="compartir"] >> nth=0');
-  const shared = await p.evaluate(() => window.__shared?.text || "");
-  ok(/📍 1\. /.test(shared) && /☐ \d+ × /.test(shared) && /google\.com\/maps/.test(shared), "result shared as a checklist per store");
+  ok(await p.isVisible('.sheet [data-act="share-link"]') && await p.isVisible('.sheet [data-act="share-text"]'), "share offers a link and text");
+  await p.click('.sheet [data-act="share-text"]');
+  const sharedText = await p.evaluate(() => window.__shared?.text || "");
+  ok(/📍 1\. /.test(sharedText) && /☐ \d+ × /.test(sharedText) && /google\.com\/maps/.test(sharedText), "text shared as a checklist per store");
+  await p.click('[data-act="compartir"] >> nth=0');
+  await p.click('.sheet [data-act="share-link"]');
+  await p.waitForFunction(() => window.__shared?.url, null, { timeout: 5000 }).catch(() => {});
+  const link = await p.evaluate(() => window.__shared?.url || "");
+  ok(/#lista=z[A-Za-z0-9_-]+$/.test(link) && link.length < 4000, `list packed into a short link (${link.length} chars)`);
+  // someone else opens the link on their phone
+  const ctx2 = await b.newContext({ ...devices["iPhone 13"] }); const p2 = await ctx2.newPage();
+  p2.on("pageerror", e => errors.push("shared page: " + e.message));
+  await p2.goto(link.replace(/^https?:\/\/[^/]+\//, URL));
+  await p2.waitForSelector(".ckrow", { timeout: 15000 }).catch(() => {});
+  const nck = (await p2.$$(".ckrow")).length;
+  ok(nck >= 3 && await p2.isVisible("text=Lista compartida"), `shared link opens as a checklist (${nck} items)`);
+  await p2.click(".ckrow >> nth=0");
+  ok(await p2.isVisible(".ckrow.done") && await p2.isVisible(".hero >> text=/" + nck), "items can be ticked off");
+  await p2.reload(); await p2.click("#tab-super"); await p2.click('[data-act="reabrir"]');
+  await p2.waitForSelector(".ckrow.done", { timeout: 15000 }).catch(() => {});
+  ok(await p2.isVisible(".ckrow.done"), "the list and its ticks are still there after reopening the app");
+  await p2.screenshot({ path: path.join(out, "11-super-compartida.png"), fullPage: true });
+  await p2.click('[data-act="importar"]');
+  await p2.waitForSelector(".pcard", { timeout: 5000 }).catch(() => {});
+  ok((await p2.$$(".pcard")).length >= 3, "shared list copied into the recipient's own list");
+  await ctx2.close();
+  await p.click('[data-act="ir"]');
+  ok(await p.isVisible("text=Tu lista") && (await p.$$(".ckrow")).length >= 3, "Ir de compras opens your own checklist");
+  await p.click('[data-step="plan"] >> nth=-1');
   await p.screenshot({ path: path.join(out, "9-super-resultado.png"), fullPage: true });
   await p.unroute(/overpass/);
   // ticket: the receipt photo is read by the API (answered here with a fixture) and graded
@@ -171,63 +198,7 @@ const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) process
 
   ok(!(await p.$("#tab-seg")) && !(await p.$("#view-seg")), "Seguridad tab is gone");
 
-  // 5f. Lugares: OpenStreetMap + DENUE (both answered with fixtures in their real formats), merge, filters, list
-  await p.route(/overpass/, r => r.fulfill({ contentType: "application/json", body: JSON.stringify({ elements: [
-    { type: "node", id: 1, lat: 19.4330, lon: -99.1940, tags: { amenity: "cafe", name: "Café Prueba", cuisine: "coffee_shop", opening_hours: "24/7", website: "https://cafe.example", outdoor_seating: "yes", internet_access: "wlan", "contact:instagram": "cafeprueba" } },
-    { type: "node", id: 2, lat: 19.4340, lon: -99.1950, tags: { amenity: "restaurant", name: "Taquería La Prueba", cuisine: "mexican;tacos", opening_hours: "Mo off" } },
-    { type: "way", id: 3, center: { lat: 19.4315, lon: -99.1960 }, tags: { amenity: "restaurant", name: "Sushi Demo", cuisine: "sushi" } },
-    { type: "node", id: 4, lat: 19.4370, lon: -99.1945, tags: { amenity: "bar", name: "Bar Lejano" } },
-  ] }) }));
-  await p.route(/inegi\.org\.mx\/app\/api\/denue/, r => r.fulfill({ contentType: "text/plain", body: JSON.stringify([
-    { Id: "100", Nombre: "TAQUERIA LA PRUEBA", Clase_actividad: "Restaurantes con servicio de preparación de tacos y tortas", Estrato: "6 a 10 personas",
-      Tipo_vialidad: "CALLE", Calle: "HOMERO", Num_Exterior: "100", Colonia: "POLANCO V SECCION", Telefono: "5555555555", Latitud: "19.43405", Longitud: "-99.19502" },
-    { Id: "101", Nombre: "FONDA DOÑA DEMO", Clase_actividad: "Restaurantes con servicio de preparación de alimentos a la carta o de comida corrida",
-      Calle: "MASARYK", Num_Exterior: "20", Colonia: "POLANCO", Latitud: "19.4320", Longitud: "-99.1930" },
-    { Id: "102", Nombre: "FERRETERIA NO", Clase_actividad: "Comercio al por menor en ferreterías", Latitud: "19.4325", Longitud: "-99.1946" },
-  ]) }));
-  await p.evaluate(() => localStorage.setItem("octagono.denue", "11111111-2222-3333-4444-555555555555"));
-  await p.click("#tab-lug");
-  await p.waitForFunction(() => window.__octagono.lug(), null, { timeout: 10000 });
-  await p.evaluate(() => window.__octagono.lug().load(19.4326, -99.1945, "Polanco"));
-  await p.waitForSelector(".lgitem", { timeout: 10000 }).catch(() => {});
-  ok((await p.$$(".lgitem")).length === 5, "OSM and DENUE merged, non-food business dropped");
-  await p.fill('[data-form="save"] input', "Casa"); await p.click('[data-form="save"] button');
-  ok(await p.isVisible('[data-saved] >> text=Casa'), "a searched place can be saved for later");
-  await p.$eval("#lg-min", el => { el.value = "5"; el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); });
-  ok((await p.$$(".lgitem")).length === 4 && await p.isVisible("text=a 5 min caminando"), "5 min walking leaves out the place 490 m away");
-  await p.click('#lg-mode [data-mode="auto"]');
-  await p.waitForSelector(".lgitem", { timeout: 10000 }).catch(() => {});
-  ok((await p.$$(".lgitem")).length === 5 && await p.isVisible("text=en coche"), "car mode searches a wider area");
-  await p.click('#lg-mode [data-mode="pie"]');
-  // map view: markers with popups that open the detail, and "search this area" after panning
-  await p.click('#lg-disp [data-disp="mapa"]');
-  await p.waitForFunction(() => window.__octagono.lug().map()?.getContainer().querySelector(".leaflet-pane"), null, { timeout: 15000 }).catch(() => {});
-  ok(await p.isVisible("#lg-map") && await p.isVisible(".map-legend"), "map view with legend");
-  await p.screenshot({ path: path.join(out, "12-lugares-mapa.png") });
-  await p.evaluate(() => { const m = window.__octagono.lug().map(); m.eachLayer(l => { if (l.getPopup?.() && /Café Prueba/.test(l.getPopup().getContent())) l.openPopup(); }); });
-  await p.click('.leaflet-popup [data-open]');
-  ok(await p.isVisible("#lg-body h2 >> text=Café Prueba"), "marker popup opens the place detail");
-  await p.click('[data-act="back"]');
-  await p.waitForFunction(() => window.__octagono.lug().map()?.getContainer().isConnected, null, { timeout: 10000 }).catch(() => {});
-  await p.evaluate(() => { const m = window.__octagono.lug().map(); m.panBy([300, 300], { animate: false }); m.fire("moveend"); });
-  ok(await p.isVisible(".lg-here"), "panning offers to search this area");
-  await p.click('#lg-disp [data-disp="lista"]');
-  ok(await p.isVisible(".lgitem >> text=Abierto"), "opening hours shown");
-  await p.click('#lg-kind [data-kind="cafe"]');
-  ok((await p.$$(".lgitem")).length === 1, "filter by type");
-  await p.screenshot({ path: path.join(out, "10-lugares.png"), fullPage: true });
-  await p.click('#lg-kind [data-kind=""]');
-  await p.click('.lgitem >> text=Café Prueba');
-  ok(await p.isVisible(".tags >> text=Terraza") && await p.isVisible("text=Reseñas y fotos") && await p.isVisible("text=Instagram"), "detail shows features, reviews link and social media");
-  ok(await p.isVisible(".stats >> text=caminando") && await p.isVisible(".stats >> text=en coche"), "detail shows walking and driving time");
-  await p.click('[data-act="back"]');
-  await p.click('.lgitem >> text=Taquería La Prueba');
-  ok(!(await p.$("text=Seguridad a la hora que vas")), "no safety block in the place detail");
-  ok(await p.isVisible("text=5555555555"), "DENUE phone merged into the OSM place");
-  await p.screenshot({ path: path.join(out, "11-lugar.png"), fullPage: true });
-  await p.click('[data-act="fui"]'); await p.click('[data-star="4"]');
-  await p.click('#lg-view [data-v="lista"]');
-  ok(await p.isVisible(".lgitem >> text=★★★★"), "rated place appears in my list");
+  ok(!(await p.$("#tab-lug")) && !(await p.$("#view-lug")), "Lugares tab is gone");
 
   // 6. camera overlay opens and closes
   await p.click("#tab-scan"); await p.click("#scan-btn");
