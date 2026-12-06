@@ -158,7 +158,7 @@ const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) process
   // someone else opens the link on their phone
   const ctx2 = await b.newContext({ ...devices["iPhone 13"] }); const p2 = await ctx2.newPage();
   p2.on("pageerror", e => errors.push("shared page: " + e.message));
-  await p2.goto(link.replace(/^https?:\/\/[^/]+\//, URL));
+  await p2.goto(link);
   await p2.waitForSelector(".ckrow", { timeout: 15000 }).catch(() => {});
   const nck = (await p2.$$(".ckrow")).length;
   ok(nck >= 3 && await p2.isVisible("text=Lista compartida"), `shared link opens as a checklist (${nck} items)`);
