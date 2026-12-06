@@ -1,7 +1,7 @@
 import { num, norm, normCode, compute, fromOFF, unpack, refreshOffFlags, OFF_FIELDS } from "./logic.js";
 import { KINDS, splitIngredients, explainLocal } from "./ingredients.js";
 
-const VERSION = "2.1.0";
+const VERSION = "2.2.0";
 const SDK_URL = "https://cdn.jsdelivr.net/npm/@anthropic-ai/sdk@1.4.0/+esm";
 // Haiku 5.5: the user chose the fastest, cheapest model for reading labels (~USD 0.001 per label).
 const MODEL = "claude-haiku-5-5";
@@ -323,6 +323,36 @@ Skip anything that isn't a product.${text ? "\n\nList:\n" + text : ""}` });
   }
   const j = parseJSONLoose(resp.content.filter(b => b.type === "text").map(b => b.text).join(""));
   return Array.isArray(j?.items) ? j.items.filter(i => i && i.producto) : null;
+}
+/* Supermarket receipt (Super): store, date, and each line with what was paid. */
+const TICKET_SCHEMA = { type: "object", additionalProperties: false, required: ["tienda", "fecha", "total", "items"], properties: {
+  tienda: { type: ["string", "null"] }, fecha: { type: ["string", "null"] }, total: { type: ["number", "null"] },
+  items: { type: "array", items: { type: "object", additionalProperties: false, required: ["texto", "producto", "marca", "tamano", "cantidad", "precio"],
+    properties: { texto: { type: "string" }, producto: { type: "string" }, marca: { type: ["string", "null"] }, tamano: { type: ["string", "null"] },
+      cantidad: { type: "number" }, precio: { type: ["number", "null"] } } } } } };
+async function parseReceipt(photo) {
+  const key = apiKey(); if (!key) throw new Error("Necesitas tu clave de la API en Ajustes.");
+  sdkPromise ??= import(SDK_URL);
+  let Anthropic;
+  try { Anthropic = (await sdkPromise).default; } catch { sdkPromise = null; throw new Error("Sin conexión con la API."); }
+  const client = new Anthropic({ apiKey: key, dangerouslyAllowBrowser: true });
+  const im = await loadImg(photo).catch(() => null);
+  const content = [{ type: "image", source: { type: "base64", media_type: "image/jpeg", data: await blobToB64(im ? await shrink(im, 1600) : photo) } },
+    { type: "text", text: `This is a supermarket receipt from Mexico City. Extract every product line.
+- tienda: store or chain name; fecha: purchase date as YYYY-MM-DD (Mexican receipts write day before month); total: amount paid in MXN.
+- For each product: texto = the line as printed; producto = the generic product in Spanish as a Mexican supermarket names it, expanding receipt abbreviations ("LECHE LALA ENT 1L" -> "Leche"; "PAP HIG PETALO 12R" -> "Papel higiénico"); marca = brand if recognizable, else null; tamano = size if printed (e.g. "1 l", "900 g", "12 rollos"), else null; cantidad = units bought (1 if not shown; for weighed items use 1); precio = total paid for that line in MXN after any line discount.
+- Skip subtotals, taxes, payment, change, points and discount-only lines. Use null for anything you can't read.` }];
+  const req = { model: MODEL, max_tokens: 8000, messages: [{ role: "user", content }] };
+  let resp;
+  try { resp = await client.messages.create({ ...req, output_config: { effort: "low", format: { type: "json_schema", schema: TICKET_SCHEMA } } }); }
+  catch (e) {
+    if (e instanceof Anthropic.AuthenticationError) throw new Error("Tu clave de la API no es válida. Revísala en Ajustes.");
+    if (!(e instanceof Anthropic.BadRequestError)) throw new Error("No se pudo conectar con la API.");
+    content[1].text += '\n\nReply with only a JSON object with keys tienda, fecha, total, items (texto, producto, marca, tamano, cantidad, precio).';
+    resp = await client.messages.create({ ...req, output_config: { effort: "low" } });
+  }
+  if (resp.stop_reason === "refusal") throw new Error("No se pudo leer esa imagen.");
+  return parseJSONLoose(resp.content.filter(b => b.type === "text").map(b => b.text).join(""));
 }
 function parseJSONLoose(text) {
   try { return JSON.parse(text); } catch {}
@@ -799,6 +829,8 @@ function superDeps() {
   return {
     hasKey: () => !!apiKey(),
     parseList: parseShoppingList,
+    parseTicket: parseReceipt,
+    openSettings: () => showTab("set"),
     pickPhoto: filePick,
     savedPlaces: () => (store.get("octagono.lugares") || []).filter(p => p && p.lat != null && p.lon != null),
   };

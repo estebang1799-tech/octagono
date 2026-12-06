@@ -110,12 +110,23 @@ const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) process
   await p.waitForSelector("#sp-text", { timeout: 15000 });
   await p.fill("#sp-text", "2 leche\nhuevo\nfrijol\narroz\nPapel higiénico");
   await p.click('[data-act="leer"]');
-  await p.waitForFunction(() => document.querySelectorAll(".spitem").length === 5, null, { timeout: 5000 }).catch(() => {});
-  ok((await p.$$(".spitem")).length === 5, "list lines matched to the PROFECO catalog");
-  ok(await p.isVisible('.spitem >> text=2 × Leche'), "quantity read from the line");
-  await p.click(".spitem >> nth=0");
-  ok(await p.isVisible('[data-brand="any"]'), "clarification offers any brand or a specific one");
-  await p.click('[data-act="listo"]');
+  await p.waitForFunction(() => document.querySelectorAll(".pcard").length === 5, null, { timeout: 5000 }).catch(() => {});
+  ok((await p.$$(".pcard")).length === 5, "list lines matched to the PROFECO catalog");
+  ok(await p.isVisible('.pcard:has-text("Leche") .step b:text-is("2")'), "quantity read from the line");
+  await p.click('.pc-main:has-text("Leche")');
+  ok(await p.isVisible('.sheet [data-brand="any"]'), "clarification sheet offers any brand or a specific one");
+  await p.fill("#sp-q", "yogurt natural");
+  await p.waitForSelector('#sp-res .opt:has-text("Yoghurt")', { timeout: 3000 }).catch(() => {});
+  ok(await p.isVisible('#sp-res .opt:has-text("Yoghurt")'), "catalog search finds yogurt (spelled Yoghurt by PROFECO)");
+  await p.click('.sheet [data-act="listo"]');
+  ok(!(await p.$(".sheet")), "sheet closes");
+  const m = await p.evaluate(async () => { const s = await window.__octagono.sup(); const n0 = s.items().length;
+    s.addLines([{ texto: "pasta", producto: "pasta" }, { texto: "yogurt", producto: "yogurt" }, { texto: "pan blanco bimbo", producto: "pan blanco bimbo" }]);
+    const it = s.items().slice(n0); const r = it.map(i => s.product(i.pid)); return { pasta: r[0]?.producto, yog: r[1]?.producto, pan: r[2]?.producto, panH: r[2]?.h };
+  });
+  ok(m.pasta === "Pasta para Sopa", `"pasta" is pasta, not soap (${m.pasta})`);
+  ok(/yoghurt/i.test(m.yog || ""), `"yogurt" found (${m.yog})`);
+  ok(/pan de caja/i.test(m.pan || "") && m.panH <= 60, `white bread is not rated healthy (${m.pan} ${m.panH})`);
   await p.screenshot({ path: path.join(out, "8-super-lista.png"), fullPage: true });
   await p.click('[data-act="a-tiendas"]');
   // a spot with measured branches nearby (the Wal-mart closest to Polanco in the data)
@@ -125,14 +136,34 @@ const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) process
   await p.waitForSelector(".stitem", { timeout: 10000 }).catch(() => {});
   const nst = (await p.$$(".stitem")).length;
   ok(nst >= 1, `stores within reach listed (${nst})`);
-  ok(await p.isVisible('.stitem >> text=Precios medidos aquí por PROFECO'), "measured branch is labeled");
+  ok(await p.isVisible('.stitem >> text=Precios medidos aquí'), "measured branch is labeled");
   await p.click('[data-act="optimizar"]');
   await p.waitForSelector(".visit", { timeout: 10000 }).catch(() => {});
   ok((await p.$$(".visit")).length >= 1 && (await p.$$(".pline")).length >= 3, "optimizer splits the list by store");
-  ok(await p.isVisible("text=vs. promedio CDMX"), "savings against the CDMX average shown");
+  ok(await p.isVisible("text=vs. precio promedio en la CDMX"), "savings against the CDMX average shown");
+  const hs = await p.evaluate(async () => { const s = await window.__octagono.sup(); const a = s.setSalud(0).salud, b = s.setSalud(100).salud; s.setSalud(30); return [a, b]; });
+  ok(hs[1] >= hs[0], `more weight on health never lowers basket health (${hs[0]} -> ${hs[1]})`);
   ok((await p.$$(".pline .src")).length === (await p.$$(".pline")).length, "every price says where it comes from");
   await p.screenshot({ path: path.join(out, "9-super-resultado.png"), fullPage: true });
   await p.unroute(/overpass/);
+  // ticket: the receipt photo is read by the API (answered here with a fixture) and graded
+  await p.evaluate(() => localStorage.setItem("octagono.apikey", "sk-ant-test"));
+  const ticketJSON = { tienda: "Walmart", fecha: "2026-11-20", total: 120, items: [
+    { texto: "LECHE ALPURA 1L", producto: "Leche ultrapasteurizada", marca: "Alpura", tamano: "1 l", cantidad: 2, precio: 58 },
+    { texto: "HUEVO BCO 12", producto: "Huevo", marca: null, tamano: "12 piezas", cantidad: 1, precio: 34 },
+    { texto: "COCA COLA 600", producto: "Refresco", marca: "Coca Cola", tamano: "600 ml", cantidad: 1, precio: 18 } ] };
+  await p.route(/api\.anthropic\.com/, r => r.fulfill({ status: 200, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "content-type": "application/json" },
+    body: JSON.stringify({ id: "msg_1", type: "message", role: "assistant", model: "claude-haiku-5-5", content: [{ type: "text", text: JSON.stringify(ticketJSON) }],
+      stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } }) }));
+  await p.click('.sp-body [data-step="ticket"]');
+  const [tch] = await Promise.all([p.waitForEvent("filechooser"), p.click('[data-act="ticket"]')]);
+  await tch.setFiles(path.join(__dirname, "..", "icons", "icon-512.png"));
+  await p.waitForSelector(".bars", { timeout: 20000 }).catch(() => {});
+  ok(await p.isVisible(".hero >> text=/100"), "receipt graded out of 100");
+  ok((await p.$$(".sp-body .pline")).length === 3, "each receipt line compared");
+  await p.screenshot({ path: path.join(out, "10-super-ticket.png"), fullPage: true });
+  await p.unroute(/api\.anthropic\.com/);
+  await p.evaluate(() => localStorage.removeItem("octagono.apikey"));
 
   ok(!(await p.$("#tab-seg")) && !(await p.$("#view-seg")), "Seguridad tab is gone");
 

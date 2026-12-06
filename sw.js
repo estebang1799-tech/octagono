@@ -3,7 +3,7 @@
 //   open; the saved copy is used when there's no connection.
 // - Product, safety and alert data (db/), fonts, icons: saved copy first; they change only with a new VERSION.
 // Every download skips the browser's HTTP cache, so a new version never stores stale files.
-const VERSION = "octagono-2.1.0";
+const VERSION = "octagono-2.2.0";
 const SHELL = ["./", "index.html", "styles.css", "app.js", "logic.js", "ingredients.js", "super.js", "lugares.js", "vendor/zxing.min.js", "manifest.webmanifest",
   "fonts/anton.woff2", "fonts/worksans.woff2", "icons/icon-192.png", "icons/icon-512.png", "db/index.json", "db/cofepris.json"];
 const CODE = /\.(html|js|css|webmanifest)$|\/$/;
