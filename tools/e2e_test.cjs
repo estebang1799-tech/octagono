@@ -97,24 +97,42 @@ const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) process
   await p.click(".cap .cancel");
   await p.evaluate(() => localStorage.removeItem("octagono.apikey"));
 
-  // 5d. Despensa: save a scanned product with an expiry date, use it up, it moves to the shopping list
-  await p.click("#tab-scan");
-  await p.evaluate(c => { window.__octagono.handleCode(c); }, bundled);
-  await p.waitForSelector("#to-desp", { timeout: 10000 });
-  await p.click("#to-desp");
-  await p.click('#dp-exp [data-d="3"]'); await p.click("#dp-save");
-  await p.waitForSelector("text=Guardado en tu despensa", { timeout: 5000 }).catch(() => {});
-  await p.click("#tab-desp");
-  await p.waitForSelector(".pitem", { timeout: 5000 }).catch(() => {});
-  ok(await p.isVisible(".pitem >> text=Caduca en 3 días"), "pantry item saved with its expiry date");
-  await p.screenshot({ path: path.join(out, "8-despensa.png"), fullPage: true });
-  await p.click('.pitem [data-act="minus"]');
-  await p.click('#dp-view [data-v="lista"]');
-  await p.waitForSelector(".litem", { timeout: 8000 }).catch(() => {});
-  ok((await p.$$(".litem")).length === 1, "used-up item moves to the shopping list");
-  await p.evaluate(c => { window.__octagono.handleCode(c); }, bundled);
-  await p.waitForSelector("text=Tachado de tu lista", { timeout: 10000 }).catch(() => {});
-  ok(await p.isVisible("text=Tachado de tu lista"), "scanning a listed product crosses it off");
+  // 5d. An unknown barcode stays in history as pending even though the photos were cancelled
+  await openHist();
+  ok(await p.isVisible('.hitem >> text=PENDIENTE'), "unknown barcode saved as pending");
+  ok(!(await p.$("#tab-desp")) && !(await p.$("#view-desp")), "Despensa tab is gone");
+
+  // 5e. Super: list without an API key (one line per product), stores, optimizer
+  await p.route(/overpass/, r => r.fulfill({ contentType: "application/json", body: JSON.stringify({ elements: [
+    { type: "node", id: 9, lat: 19.4335, lon: -99.1945, tags: { shop: "supermarket", name: "Bodega Aurrera Prueba", brand: "Bodega Aurrera" } },
+    { type: "node", id: 10, lat: 19.4338, lon: -99.1941, tags: { shop: "supermarket", name: "Tienda sin cadena" } } ] }) }));
+  await p.click("#tab-super");
+  await p.waitForSelector("#sp-text", { timeout: 15000 });
+  await p.fill("#sp-text", "2 leche\nhuevo\nfrijol\narroz\nPapel higiénico");
+  await p.click('[data-act="leer"]');
+  await p.waitForFunction(() => document.querySelectorAll(".spitem").length === 5, null, { timeout: 5000 }).catch(() => {});
+  ok((await p.$$(".spitem")).length === 5, "list lines matched to the PROFECO catalog");
+  ok(await p.isVisible('.spitem >> text=2 × Leche'), "quantity read from the line");
+  await p.click(".spitem >> nth=0");
+  ok(await p.isVisible('[data-brand="any"]'), "clarification offers any brand or a specific one");
+  await p.click('[data-act="listo"]');
+  await p.screenshot({ path: path.join(out, "8-super-lista.png"), fullPage: true });
+  await p.click('[data-act="a-tiendas"]');
+  // a spot with measured branches nearby (the Wal-mart closest to Polanco in the data)
+  const spot = await p.evaluate(async () => { const d = await (await fetch("db/super.json")).json(); const i = d.cadenas.indexOf("Wal-mart");
+    const t = d.tiendas.filter(t => t[1] === i).sort((a, b) => Math.hypot(a[4] - 19.433, a[5] + 99.19) - Math.hypot(b[4] - 19.433, b[5] + 99.19))[0]; return [t[4], t[5]]; });
+  await p.evaluate(([la, lo]) => window.__octagono.sup().then(s => s.findStores(la, lo, "Prueba")), spot);
+  await p.waitForSelector(".stitem", { timeout: 10000 }).catch(() => {});
+  const nst = (await p.$$(".stitem")).length;
+  ok(nst >= 1, `stores within reach listed (${nst})`);
+  ok(await p.isVisible('.stitem >> text=Precios medidos aquí por PROFECO'), "measured branch is labeled");
+  await p.click('[data-act="optimizar"]');
+  await p.waitForSelector(".visit", { timeout: 10000 }).catch(() => {});
+  ok((await p.$$(".visit")).length >= 1 && (await p.$$(".pline")).length >= 3, "optimizer splits the list by store");
+  ok(await p.isVisible("text=vs. promedio CDMX"), "savings against the CDMX average shown");
+  ok((await p.$$(".pline .src")).length === (await p.$$(".pline")).length, "every price says where it comes from");
+  await p.screenshot({ path: path.join(out, "9-super-resultado.png"), fullPage: true });
+  await p.unroute(/overpass/);
 
   ok(!(await p.$("#tab-seg")) && !(await p.$("#view-seg")), "Seguridad tab is gone");
 

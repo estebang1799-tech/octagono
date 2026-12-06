@@ -1,7 +1,7 @@
 import { num, norm, normCode, compute, fromOFF, unpack, refreshOffFlags, OFF_FIELDS } from "./logic.js";
 import { KINDS, splitIngredients, explainLocal } from "./ingredients.js";
 
-const VERSION = "2.0.0";
+const VERSION = "2.1.0";
 const SDK_URL = "https://cdn.jsdelivr.net/npm/@anthropic-ai/sdk@1.4.0/+esm";
 // Haiku 5.5: the user chose the fastest, cheapest model for reading labels (~USD 0.001 per label).
 const MODEL = "claude-haiku-5-5";
@@ -292,30 +292,37 @@ ${text}`;
   const j = parseJSONLoose(resp.content.filter(b => b.type === "text").map(b => b.text).join(""));
   return Array.isArray(j?.items) ? j.items.filter(i => i && i.ingrediente) : null;
 }
-/* Expiry date from a photo of the package (Despensa). Resolves "YYYY-MM-DD" or null. */
-const EXP_SCHEMA = { type: "object", additionalProperties: false, required: ["fecha", "texto"],
-  properties: { fecha: { type: ["string", "null"] }, texto: { type: ["string", "null"] } } };
-async function readExpiryFromPhoto() {
-  const f = await filePick(); if (!f) return null;
-  const im = await loadImg(f).catch(() => null); const blob = im ? await shrink(im, LABEL_MAX_PX) : f;
+/* Shopping list (Super): typed text or a photo of a handwritten/printed list -> one line per product. */
+const LIST_SCHEMA = { type: "object", additionalProperties: false, required: ["items"], properties: { items: { type: "array", items: {
+  type: "object", additionalProperties: false, required: ["texto", "producto", "marca", "variante", "tamano", "cantidad"],
+  properties: { texto: { type: "string" }, producto: { type: "string" }, marca: { type: ["string", "null"] }, variante: { type: ["string", "null"] },
+    tamano: { type: ["string", "null"] }, cantidad: { type: "number" } } } } } };
+async function parseShoppingList(text, photo) {
+  const key = apiKey(); if (!key) return null;
   sdkPromise ??= import(SDK_URL);
-  const Anthropic = (await sdkPromise).default;
-  const client = new Anthropic({ apiKey: apiKey(), dangerouslyAllowBrowser: true });
-  const prompt = `This photo shows part of a food package sold in Mexico. Find its expiry or best-before date (it may say CAD, Caducidad, Consumo preferente, Exp, BB or just a date near the lot number).
-- fecha: that date as YYYY-MM-DD. Mexican labels write day before month (12/05/26 is 12 May 2026). If only month and year are shown, use the last day of that month. null if there's no such date.
-- texto: the date exactly as printed, or null.
-Today is ${new Date().toISOString().slice(0, 10)}.`;
-  const req = { model: MODEL, max_tokens: 2000, messages: [{ role: "user", content: [
-    { type: "image", source: { type: "base64", media_type: "image/jpeg", data: await blobToB64(blob) } }, { type: "text", text: prompt }] }] };
+  let Anthropic;
+  try { Anthropic = (await sdkPromise).default; } catch { sdkPromise = null; throw new Error("Sin conexión con la API."); }
+  const client = new Anthropic({ apiKey: key, dangerouslyAllowBrowser: true });
+  const content = [];
+  if (photo) { const im = await loadImg(photo).catch(() => null); content.push({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: await blobToB64(im ? await shrink(im, LABEL_MAX_PX) : photo) } }); }
+  content.push({ type: "text", text: `${photo ? "The photo shows" : "Below is"} a supermarket shopping list from Mexico City. Turn it into one item per product.
+- texto: the line as written.
+- producto: the generic product in Spanish as a Mexican supermarket names it (e.g. "Leche", "Jitomate", "Café soluble", "Pan blanco", "Detergente en polvo").
+- marca: the brand only if the list names one, else null. variante: flavor/type words written (e.g. "deslactosada", "integral"), else null.
+- tamano: size if written (e.g. "1 l", "2 kg", "500 g"), else null. If the quantity is a weight or volume ("2 kg de jitomate"), put it in tamano and set cantidad to 1.
+- cantidad: number of units, 1 if not stated.
+Skip anything that isn't a product.${text ? "\n\nList:\n" + text : ""}` });
+  const req = { model: MODEL, max_tokens: 4000, messages: [{ role: "user", content }] };
   let resp;
-  try { resp = await client.messages.create({ ...req, output_config: { effort: "low", format: { type: "json_schema", schema: EXP_SCHEMA } } }); }
+  try { resp = await client.messages.create({ ...req, output_config: { effort: "low", format: { type: "json_schema", schema: LIST_SCHEMA } } }); }
   catch (e) {
     if (e instanceof Anthropic.AuthenticationError) throw new Error("Tu clave de la API no es válida. Revísala en Ajustes.");
-    if (!(e instanceof Anthropic.BadRequestError)) throw new Error("No se pudo conectar con la API. Revisa tu internet.");
+    if (!(e instanceof Anthropic.BadRequestError)) throw new Error("No se pudo conectar con la API.");
+    content[content.length - 1].text += '\n\nReply with only a JSON object: {"items": [{"texto", "producto", "marca", "variante", "tamano", "cantidad"}]}';
     resp = await client.messages.create({ ...req, output_config: { effort: "low" } });
   }
   const j = parseJSONLoose(resp.content.filter(b => b.type === "text").map(b => b.text).join(""));
-  return j?.fecha && /^\d{4}-\d{2}-\d{2}$/.test(j.fecha) ? j.fecha : null;
+  return Array.isArray(j?.items) ? j.items.filter(i => i && i.producto) : null;
 }
 function parseJSONLoose(text) {
   try { return JSON.parse(text); } catch {}
@@ -495,7 +502,7 @@ function renderResult() {
   const p = current.product, r = compute(p), [vw, vc] = verdict(r.score), unit = p.tipo === "liquido" ? "100 ml" : "100 g", ed = current.editing;
   const band = r.score == null ? -1 : r.score >= 75 ? 3 : r.score >= 50 ? 2 : r.score >= 25 ? 1 : 0;
   const alts = ed || current.example || r.incomplete ? [] : alternatives(p);
-  const src = current.example ? "" : p.fuente === "off" ? "Datos de Open Food Facts." : p.fuente === "etiqueta" ? "Datos leídos de tu etiqueta." : "Datos capturados por ti.";
+  const src = current.example ? "" : p.fuente === "off" ? "Datos de Open Food Facts." : p.fuente === "etiqueta" ? "Datos leídos de tu etiqueta." : p.fuente === "pendiente" ? "Pendiente: aún no tiene datos." : "Datos capturados por ti.";
   const warns = current.example ? [] : alertsFor(p);
   box.innerHTML = `<article class="res" aria-live="polite">
     <hr>
@@ -544,7 +551,7 @@ function renderResult() {
     </div>
     ${p.ingredientes ? ingredientsHTML(p) : ""}
     <details><summary>Cómo se calculó</summary><ul><li>Base 100</li>${r.factors.map(f => `<li>${esc(f)}</li>`).join("")}</ul></details>
-    ${current.example ? "" : `<div class="row"><button class="btn y" id="to-desp" style="flex:1">Guardar en mi despensa</button><button class="btn line" id="to-cmp" style="flex:1">Comparar</button></div><div id="desp-add"></div>`}
+    ${current.example ? "" : `<div class="row"><button class="btn y" id="to-super" style="flex:1">Agregar a mi lista del súper</button><button class="btn line" id="to-cmp" style="flex:1">Comparar</button></div>`}
   </article>`;
   $("#edit").onclick = () => { current.editing = !current.editing; renderResult(); };
   if (ed) $("#apply").onclick = async () => {
@@ -560,8 +567,9 @@ function renderResult() {
     current.docId = await save(p, current.thumb, current.docId); renderResult();
   };
   const tc = $("#to-cmp"); if (tc) tc.onclick = () => { cmp[0] = { product: current.product }; cmp[1] = null; showTab("cmp"); };
-  const td = $("#to-desp"); if (td) td.onclick = async () => {
-    const host = $("#desp-add"); (await despensa()).addPanel(host, p, despDeps()); host.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  const ts = $("#to-super"); if (ts) ts.onclick = async () => {
+    (await superMod()).addToList([p.nombre, p.marca, p.contenido].filter(Boolean).join(" "));
+    ts.textContent = "✓ En tu lista del súper"; ts.disabled = true;
   };
   const cp = $("#complete"); if (cp) cp.onclick = async () => {
     const got = await captureLabel($("#scan-cap"), { code: p.codigo_barras, title: "Completar " + (p.nombre || "producto") });
@@ -577,15 +585,19 @@ async function openCode(code, msgEl = $("#scan-msg")) {
   const f = await findAny(code, msgEl); if (!f) return false;
   $("#scan-cap").innerHTML = ""; msgEl.innerHTML = "";
   await showProduct(f);
-  despensa().then(d => d.onProductScanned(f.product)).then(n => { if (n) msgEl.innerHTML = `<div class="msg">✓ Tachado de tu lista del súper: ${esc(n)}</div>`; }).catch(() => {});
   return true;
 }
 async function handleCode(code) {
   if (!code) return;
   showTab("scan");
   if (await openCode(code)) return;
-  current = null; renderResult();
-  showCaptured(await captureLabel($("#scan-cap"), { code }));
+  // not found anywhere: keep it in history as pending (even if the photos are cancelled) so it can be completed later
+  const pend = { nombre: "Código " + code + " (pendiente)", codigo_barras: code, fuente: "pendiente" };
+  const docId = await save(pend, null, null);
+  current = { product: pend, docId }; renderResult();
+  $("#scan-msg").innerHTML = `<div class="msg">No está en ninguna base. Lo guardé en tu historial como pendiente; toma fotos de la etiqueta ahora o después.</div>`;
+  const got = await captureLabel($("#scan-cap"), { code });
+  if (got) { $("#scan-msg").innerHTML = ""; showCaptured(got); }
 }
 $("#scan-btn").onclick = async () => { $("#scan-msg").innerHTML = ""; handleCode(await openScanner()); };
 $("#code-form").onsubmit = e => {
@@ -682,7 +694,7 @@ function renderHistory() {
   $("#stats").innerHTML = `<div><b>${n}</b><span>productos</span></div><div><b>${avg ?? "—"}</b><span>promedio</span></div><div><b>${sug == null ? "—" : sug + "%"}</b><span>con exceso de azúcares</span></div>`;
   $("#hist").innerHTML = items.length ? items.map(h => { const [, c] = verdict(h.score);
     return `<button class="hitem" data-id="${esc(h.id)}">${h.thumb ? `<img src="${esc(h.thumb)}" alt="">` : `<span class="ph">${(h.seals || []).length ? `<svg viewBox="0 0 100 100" width="26" height="26" aria-hidden="true"><polygon points="29,1 71,1 99,29 99,71 71,99 29,99 1,71 1,29" fill="var(--fg)"/></svg>` : ""}</span>`}
-      <span class="t"><b>${esc(h.product?.nombre || "Producto")}${alertsFor(h.product).length ? `<span class="flag">ALERTA</span>` : ""}</b><span>${esc(h.product?.marca || "")}${h.product?.marca ? " · " : ""}${(h.seals || []).length} sellos · ${new Date(h.ts).toLocaleDateString("es-MX", { day: "numeric", month: "short" })}</span></span>
+      <span class="t"><b>${esc(h.product?.nombre || "Producto")}${alertsFor(h.product).length ? `<span class="flag">ALERTA</span>` : ""}${h.product?.fuente === "pendiente" ? `<span class="flag pend">PENDIENTE</span>` : ""}</b><span>${esc(h.product?.marca || "")}${h.product?.marca ? " · " : ""}${(h.seals || []).length} sellos · ${new Date(h.ts).toLocaleDateString("es-MX", { day: "numeric", month: "short" })}</span></span>
       <span class="s" style="color:${c}">${h.score ?? "?"}</span></button>`; }).join("")
     : `<p class="muted small">${n ? "Nada coincide." : "Aún no hay productos. Todo lo que escanees se guarda aquí, en tu teléfono."}</p>`;
   $("#hist-size").textContent = `${n} productos guardados en este teléfono.`;
@@ -760,21 +772,21 @@ $("#install").onclick = async () => { if (!installEvt) return; installEvt.prompt
 /* =========================================================
    Tabs & boot
    ========================================================= */
-const VIEWS = ["scan", "cmp", "desp", "lug", "mas", "alert", "hist", "set"];
+const VIEWS = ["scan", "cmp", "super", "lug", "mas", "alert", "hist", "set"];
 const TAB_OF = { cmp: "mas", alert: "mas", hist: "mas", set: "mas" }; // views reached from the "Más" menu keep that tab lit
 function showTab(t) {
   for (const k of VIEWS) $("#view-" + k).hidden = k !== t;
-  for (const k of ["scan", "desp", "lug", "mas"]) $("#tab-" + k).setAttribute("aria-selected", k === (TAB_OF[t] || t));
+  for (const k of ["scan", "super", "lug", "mas"]) $("#tab-" + k).setAttribute("aria-selected", k === (TAB_OF[t] || t));
   if (t === "hist") renderHistory(); if (t === "cmp") renderCmp(); if (t === "alert") renderAlerts(); if (t === "set") { renderKeyState(); renderDenueState(); renderHistory(); }
-  if (t === "desp") despensa().then(d => despInit ? d.refresh() : (despInit = true, d.initDespensa($("#desp-root"), despDeps())));
+  if (t === "super" && !superInit) { superInit = true; superMod().then(m => m.initSuper($("#super-root"), superDeps())); }
   if (t === "lug" && !lugInit) { lugInit = true; import("./lugares.js").then(m => { lugMod = m; m.initLugares($("#lug-root"), lugDeps()); }); }
   scrollTo({ top: 0 });
 }
-for (const k of ["scan", "desp", "lug", "mas"]) $("#tab-" + k).onclick = () => showTab(k);
+for (const k of ["scan", "super", "lug", "mas"]) $("#tab-" + k).onclick = () => showTab(k);
 $("#view-mas").addEventListener("click", e => { const b = e.target.closest("[data-go]"); if (b) showTab(b.dataset.go); });
 
-/* Despensa and Lugares load on first use */
-let despP = null, despInit = false, lugInit = false, lugMod = null;
+/* Super and Lugares load on first use */
+let superP = null, superInit = false, lugInit = false, lugMod = null;
 const denueToken = () => store.get("octagono.denue");
 function lugDeps() {
   return {
@@ -782,13 +794,13 @@ function lugDeps() {
     openSettings: () => showTab("set"),
   };
 }
-const despensa = () => despP ??= import("./despensa.js");
-function despDeps() {
+const superMod = () => superP ??= import("./super.js");
+function superDeps() {
   return {
-    score: p => compute(p).score,
-    openCode: code => { showTab("scan"); openCode(code); },
-    betterThan: async item => { const f = await findAny(item.codigo); const a = f && alternatives(f.product, 1)[0]; return a ? { codigo: a[0], nombre: a[1], score: a[3] } : null; },
-    readExpiry: apiKey() ? readExpiryFromPhoto : null,
+    hasKey: () => !!apiKey(),
+    parseList: parseShoppingList,
+    pickPhoto: filePick,
+    savedPlaces: () => (store.get("octagono.lugares") || []).filter(p => p && p.lat != null && p.lon != null),
   };
 }
 $("#open-settings").onclick = () => showTab("set");
@@ -800,7 +812,7 @@ $("#check-update").onclick = async () => {
   try {
     const online = await fetch("sw.js", { cache: "no-store" }).then(r => r.ok).catch(() => false);
     if (!online) { st.textContent = "Sin conexión. Intenta cuando tengas internet."; return; }
-    // drop the saved copy of the app (history, pantry, lists and keys live elsewhere and stay)
+    // drop the saved copy of the app (history, lists and keys live elsewhere and stay)
     for (const k of await caches.keys()) await caches.delete(k);
     const reg = await navigator.serviceWorker?.getRegistration();
     await reg?.update().catch(() => {});
@@ -835,10 +847,5 @@ if ("serviceWorker" in navigator) {
   });
   navigator.serviceWorker.register("sw.js").then(r => r.update()).catch(() => {});
 }
-// once the app is idle: icon badge and a notice for pantry items about to expire
-(window.requestIdleCallback || (f => setTimeout(f, 1500)))(() => despensa().then(d => d.updateBadge()).then(n => {
-  if (n && $("#scan-msg") && !$("#scan-msg").innerHTML) $("#scan-msg").innerHTML = `<div class="msg">${n} ${n === 1 ? "producto de tu despensa caduca" : "productos de tu despensa caducan"} en 3 días o menos. <button class="link" id="go-desp">Ver despensa</button></div>`;
-  $("#go-desp")?.addEventListener("click", () => showTab("desp"));
-}).catch(() => {}));
 // Test hook: lets automated checks run a lookup without a camera.
-window.__octagono = { handleCode, history: () => history, lug: () => lugMod?._lg };
+window.__octagono = { handleCode, history: () => history, lug: () => lugMod?._lg, sup: () => superMod().then(m => m._sp) };

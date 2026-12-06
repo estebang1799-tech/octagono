@@ -1,6 +1,6 @@
 name: Actualizar datos
 
-# Every month: refresh COFEPRIS alerts and the product base, then publish if anything changed.
+# Every month: refresh COFEPRIS alerts, the product base and PROFECO prices (Super), then publish if anything changed.
 on:
   schedule:
     - cron: "17 13 20 * *" # day 20 of each month, 13:17 UTC (7:17 in Mexico City)
@@ -25,8 +25,8 @@ jobs:
         with:
           node-version: 22
 
-      - name: Instalar pdftotext
-        run: sudo apt-get update -q && sudo apt-get install -y -q poppler-utils
+      - name: Instalar pdftotext y bsdtar
+        run: sudo apt-get update -q && sudo apt-get install -y -q poppler-utils libarchive-tools
 
       # Each source is independent: if one fails, the others still update.
       - name: Alertas COFEPRIS
@@ -43,6 +43,11 @@ jobs:
           test "$(wc -l < tools/off_raw.jsonl)" -ge 10
           node tools/off_latin.mjs
           node tools/build_db.mjs
+
+      # PROFECO "Quién es Quién en los Precios" (CDMX); uses the product base above for health scores
+      - name: Precios del súper (PROFECO)
+        continue-on-error: true
+        run: python3 tools/build_super.py
 
       - name: Publicar si hay cambios
         env:

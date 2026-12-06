@@ -18,11 +18,12 @@ Web app instalable (PWA) para escanear productos del súper y ver:
 
 ## Otras secciones
 
-- **Despensa:** lo que tienes en casa con su fecha de caducidad, y la lista del súper. Lo que se acaba pasa solo a la lista, con una opción mejor calificada si existe. Al escanear algo de la lista, se tacha. Si algo caduca en 3 días o menos, aparece un número en el ícono de la app (en los teléfonos que lo permiten). Todo se guarda en el teléfono.
+- **Super (solo CDMX):** escribe, pega o fotografía tu lista del súper; la IA la lee y cada producto se empata con el catálogo de PROFECO (marca específica o "cualquier marca"; solo pide aclaración cuando no está segura). Eliges a cuántas tiendas vas (1 a 3), a cuántos minutos caminando o en coche, y qué pesa más: precio o salud. Prueba todas las combinaciones de tiendas y te dice qué comprar en cada una, cuánto ahorras contra el precio promedio de la CDMX y la calificación de salud de cada producto y de tu canasta. Los precios son los que PROFECO midió en esa sucursal o, si no la midió, el típico de la cadena; siempre dice cuál y de qué fecha. Datos de [Quién es Quién en los Precios](https://datos.profeco.gob.mx/), actualizados cada mes con `tools/build_super.py`.
+- **Escanear:** los códigos que no están en ninguna base se guardan en el historial como *pendientes*, para completarlos después con fotos de la etiqueta.
 - **Lugares:** restaurantes, cafés y bares cerca de tu ubicación, una dirección o un lugar guardado, a cierto tiempo caminando o en coche, en lista o mapa. Usa OpenStreetMap y, con un token gratuito del INEGI, el directorio DENUE. Incluye tu lista de "Quiero ir" y "Ya fui" con calificación y notas.
 - **Alertas COFEPRIS:** dentro de *Más*.
 
-Despensa, Lugares, el mapa y el lector ZXing se cargan solo cuando se usan, para que la app abra rápido.
+Super, Lugares, el mapa y el lector ZXing se cargan solo cuando se usan, para que la app abra rápido.
 
 ## Publicar gratis
 
